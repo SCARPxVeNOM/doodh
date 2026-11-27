@@ -1,0 +1,134 @@
+// SQLite storage using Node's built-in driver (no native build step, so Docker stays simple).
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT,
+  start_date TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  notes TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Regular schedule is effective-dated: a new row never rewrites past history.
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  qty REAL NOT NULL,
+  slot TEXT NOT NULL CHECK (slot IN ('morning','evening')),
+  effective_from TEXT NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Rate history is effective-dated too.
+CREATE TABLE IF NOT EXISTS rates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  rate REAL NOT NULL,
+  effective_from TEXT NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Date-specific exceptions. Corrections void a row; nothing is deleted.
+-- type: skip | extra | temp_qty | slot_change | not_received
+-- purpose (extra only): paid | compensation
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  type TEXT NOT NULL,
+  date TEXT NOT NULL,
+  qty REAL,
+  slot TEXT,
+  purpose TEXT,
+  note TEXT,
+  source_text TEXT,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  recorded_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  voided_by TEXT,
+  voided_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  date TEXT NOT NULL,
+  amount REAL NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('cash','upi')),
+  reference TEXT,
+  source_text TEXT,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  recorded_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  voided_by TEXT,
+  voided_at TEXT
+);
+
+-- Finalized bills are versioned snapshots; a correction creates a new version.
+CREATE TABLE IF NOT EXISTS bills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  month TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  closing REAL NOT NULL,
+  snapshot TEXT NOT NULL,
+  finalized_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  actor TEXT,
+  action TEXT NOT NULL,
+  customer_id INTEGER,
+  detail TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
+CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
+`;
+
+export function openDb(file = process.env.DB_PATH || './data/dairysathi.db') {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
+  return db;
+}
+
+// Wrap several writes so they land together or not at all.
+export function tx(db, fn) {
+  db.exec('BEGIN');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Bumped on every write; clients poll it so both family phones stay in sync.
+let version = Date.now();
+export const bumpVersion = () => (version = Math.max(Date.now(), version + 1));
+export const getVersion = () => version;
+
+export function audit(db, actor, action, customerId, detail) {
+  db.prepare('INSERT INTO audit (actor, action, customer_id, detail) VALUES (?,?,?,?)')
+    .run(actor || null, action, customerId ?? null, typeof detail === 'string' ? detail : JSON.stringify(detail));
+  bumpVersion();
+}
+
+export function resetDb(db) {
+  db.exec('DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence;');
+  bumpVersion();
+}

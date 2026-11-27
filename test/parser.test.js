@@ -1,0 +1,97 @@
+// The PRD §14 voice examples, in Hinglish and Devanagari.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCommand, transliterate, resolveSpoken } from '../server/parser.js';
+
+const customers = [{ id: 1, name: 'Ramesh Kumar' }, { id: 2, name: 'Suresh Yadav' }, { id: 3, name: 'Amit Sharma' }, { id: 4, name: 'Sunita Devi' }];
+const today = '2026-11-28';
+const p = (t) => parseCommand(t, { customers, today });
+
+test('transliterates Devanagari with schwa deletion', () => {
+  assert.equal(transliterate('रमेश'), 'ramesh');
+  assert.equal(transliterate('दूध'), 'doodh');
+});
+
+test('"Ramesh ko agle teen din doodh nahi dena" → 3 skips from tomorrow', () => {
+  for (const t of ['Ramesh ko agle teen din doodh nahi dena', 'रमेश को अगले तीन दिन दूध मत देना']) {
+    const c = p(t);
+    assert.equal(c.intent, 'skip');
+    assert.equal(c.customer.id, 1);
+    assert.deepEqual(c.dates, ['2026-11-29', '2026-11-30', '2026-12-01']);
+    assert.deepEqual(c.missing, []);
+  }
+});
+
+test('"Suresh ko 13 tareekh ko do litre extra diya" → asks paid or compensation', () => {
+  const c = p('Suresh ko 13 tareekh ko do litre extra diya');
+  assert.equal(c.intent, 'extra');
+  assert.equal(c.qty, 2);
+  assert.deepEqual(c.dates, ['2026-11-13']);
+  assert.deepEqual(c.missing, ['purpose']);
+});
+
+test('"1 December se Ramesh ka rate 60 karna" → rate from 1 Dec', () => {
+  const c = p('1 December se Ramesh ka rate 60 karna');
+  assert.equal(c.intent, 'rate');
+  assert.equal(c.rate, 60);
+  assert.equal(c.effective_from, '2026-12-01');
+});
+
+test('"Amit ne 1000 cash diye" → cash payment today', () => {
+  for (const t of ['Amit ne 1000 cash diye', 'अमित ने 1000 रुपये कैश दिए']) {
+    const c = p(t);
+    assert.equal(c.intent, 'payment');
+    assert.equal(c.amount, 1000);
+    assert.equal(c.mode, 'cash');
+    assert.equal(c.date, today);
+  }
+});
+
+test('payment without mode asks cash or UPI', () => {
+  assert.deepEqual(p('Amit ne 500 rupaye diye').missing, ['mode']);
+});
+
+test('"Kiska payment pending hai?" and "Ramesh ki parchi bhejo"', () => {
+  assert.equal(p('Kiska payment pending hai?').intent, 'query_pending');
+  const b = p('Ramesh ki parchi bhejo');
+  assert.equal(b.intent, 'bill');
+  assert.equal(b.customer.id, 1);
+});
+
+test('"Aaj se 1 litre kar do" asks whether it is ongoing', () => {
+  const c = p('Sunita ko aaj se 1 litre kar do');
+  assert.equal(c.intent, 'qty_change');
+  assert.deepEqual(c.missing, ['duration']);
+});
+
+test('"Kal shaam ko dena" → one-day timing change', () => {
+  const c = p('Sunita ko kal shaam ko dena');
+  assert.equal(c.intent, 'slot_change');
+  assert.equal(c.slot, 'evening');
+  assert.deepEqual(c.dates, ['2026-11-29']);
+});
+
+test('"kal" means yesterday for things that already happened', () => {
+  const c = p('Ramesh ke yahan kal doodh nahi mila');
+  assert.equal(c.intent, 'not_received');
+  assert.deepEqual(c.dates, ['2026-11-27']);
+});
+
+test('paav is 0.25 L and asks to confirm', () => {
+  const c = p('Ramesh ko paav extra dena');
+  assert.equal(c.qty, 0.25);
+  assert.ok(c.confirmPaav);
+});
+
+test('unknown customer is asked, never guessed', () => {
+  const c = p('Mohan ko kal doodh mat dena');
+  assert.ok(c.missing.includes('customer'));
+  assert.equal(c.customer, null);
+});
+
+test('spoken answers resolve to field values', () => {
+  assert.equal(resolveSpoken('purpose', 'compensation', { today }), 'compensation');
+  assert.equal(resolveSpoken('mode', 'यूपीआई', { today }), 'upi');
+  assert.equal(resolveSpoken('customer', 'सुनीता', { customers, today }), 4);
+  assert.equal(resolveSpoken('duration', 'hamesha ke liye', { today }), 'ongoing');
+});

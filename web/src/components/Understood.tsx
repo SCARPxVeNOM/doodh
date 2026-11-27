@@ -1,0 +1,140 @@
+import { useState } from 'react';
+import {
+  CalendarOff, CircleAlert, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
+} from 'lucide-react';
+import { fmtDate, fmtDateList, qtyLabel, rs, slotLabel } from '../lib/format';
+import type { Command, Intent, Preview, Question } from '../lib/types';
+import { Khata } from './Khata';
+import { canListen } from '../lib/speech';
+
+const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
+  skip: { label: 'Doodh band', icon: CalendarOff },
+  extra: { label: 'Extra doodh', icon: PackagePlus },
+  temp_qty: { label: 'Kuch din ke liye quantity', icon: Repeat },
+  ongoing_qty: { label: 'Nayi regular quantity', icon: Repeat },
+  qty_change: { label: 'Quantity badalna', icon: Repeat },
+  slot_change: { label: 'Delivery ka samay', icon: Sunrise },
+  ongoing_slot: { label: 'Regular samay badalna', icon: Sunrise },
+  rate: { label: 'Rate badalna', icon: Tag },
+  not_received: { label: 'Doodh nahi mila', icon: MilkOff },
+  payment: { label: 'Payment mila', icon: Wallet },
+  add_customer: { label: 'Naya grahak', icon: UserPlus },
+  bill: { label: 'Bill', icon: ReceiptText },
+  query_pending: { label: 'Kiska paisa baaki hai', icon: IndianRupee },
+  unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
+};
+
+function facts(c: Command): [string, string][] {
+  const f: [string, string][] = [];
+  if (c.customer) f.push(['Grahak', c.customer.name]);
+  if (c.all) f.push(['Grahak', 'Common rate wale sab']);
+  if (c.name) f.push(['Naam', c.name]);
+  if (c.dates?.length) f.push([c.dates.length > 1 ? 'Tareekhein' : 'Tareekh', fmtDateList(c.dates)]);
+  if (c.date) f.push(['Tareekh', fmtDate(c.date)]);
+  if (c.effective_from) f.push(['Kab se', fmtDate(c.effective_from)]);
+  if (c.qty != null) f.push(['Doodh', qtyLabel(c.qty)]);
+  if (c.slot) f.push(['Samay', slotLabel(c.slot)]);
+  if (c.purpose) f.push(['Kis liye', c.purpose === 'compensation' ? 'Compensation' : 'Paid extra']);
+  if (c.amount != null) f.push(['Rakam', rs(c.amount)]);
+  if (c.mode) f.push(['Kaise diya', c.mode === 'upi' ? 'UPI' : 'Cash']);
+  if (c.rate != null) f.push(['Rate', `${rs(c.rate)} / litre`]);
+  if (c.phone) f.push(['Phone', c.phone]);
+  return f;
+}
+
+interface Props {
+  preview: Preview;
+  onAnswer: (field: string, value: string | number) => void;
+  onSave: (force: boolean) => void;
+  onCancel: () => void;
+  saving: boolean;
+}
+
+export function Understood({ preview: p, onAnswer, onSave, onCancel, saving }: Props) {
+  const c = p.command;
+  const { label, icon: Icon } = KIND[c.intent] || KIND.unknown;
+  const q = p.questions.find((x) => !x.soft) || p.questions[0];
+  const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
+  const list = facts(c);
+
+  return (
+    <section className="sheet" aria-live="polite" aria-label="Maine yeh samjha">
+      <div className="sheet-kind"><Icon />{label}</div>
+      <p className="readback">{p.readback}</p>
+      {c.text && <p className="heard">Aapne kaha: “{c.text}”</p>}
+
+      {list.length > 0 && (
+        <dl className="facts">
+          {list.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+      )}
+
+      {p.unresolved && <div className="note warn"><CircleAlert />“{p.unresolved}” se jawab nahi mila. Neeche se chuniye ya dobara boliye.</div>}
+      {q && <Ask q={q} onAnswer={onAnswer} />}
+      {p.warnings.map((w) => <div className="note warn" key={w}><TriangleAlert />{w}</div>)}
+      {p.conflicts.map((x) => (
+        <div className="note stop" key={x.message}>
+          <CircleAlert />
+          <div>
+            {x.message}
+            {x.suggest?.purpose && (
+              <div className="choices" style={{ marginTop: 10 }}>
+                <button className="choice" onClick={() => onAnswer('purpose', x.suggest!.purpose!)}>Paid extra maan lo</button>
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {c.intent === 'unknown' && (
+        <p className="muted">Grahak ka naam, tareekh aur kya karna hai, teeno boliye. Jaise: “Ramesh ko agle 3 din doodh mat dena”.</p>
+      )}
+      {c.intent === 'bill' && p.bill && <div style={{ marginTop: 8 }}><Khata bill={p.bill} /></div>}
+      {c.intent === 'query_pending' && p.pending && (
+        p.pending.length ? (
+          <ul className="dues">
+            {p.pending.map((r) => <li key={r.id}><strong>{r.name}</strong><span className="faint small">is mahine {rs(r.running)}</span><span className="num">{rs(r.due)}</span></li>)}
+          </ul>
+        ) : <p className="muted">Pichhle mahine tak sabka paisa aa gaya hai.</p>
+      )}
+
+      <div className="sheet-actions">
+        {c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty && (
+          <a className="btn whatsapp" href={p.bill.waLink} target="_blank" rel="noopener">WhatsApp par bhejiye</a>
+        )}
+        <button className="btn quiet" onClick={onCancel}>{p.readOnly ? 'Band kariye' : 'Cancel'}</button>
+        {p.ready && p.conflicts.length > 0 && <button className="btn danger" onClick={() => onSave(true)} disabled={saving}>Phir bhi save kariye</button>}
+        {canSave && <button className="btn confirm" onClick={() => onSave(false)} disabled={saving}>Haan, save kariye</button>}
+      </div>
+      {canListen && !p.readOnly && (q || canSave) && (
+        <div className="voice-hint"><Mic />{q ? 'Jawab bol bhi sakte hain' : '“Haan” bolkar save, “Nahi” bolkar cancel'}</div>
+      )}
+    </section>
+  );
+}
+
+function Ask({ q, onAnswer }: { q: Question; onAnswer: Props['onAnswer'] }) {
+  const [v, setV] = useState('');
+  const typed = q.kind === 'number' || q.kind === 'text' || q.kind === 'date';
+  return (
+    <div className="ask-block">
+      <p>{q.question}</p>
+      {q.kind === 'select' ? (
+        <select className="field" defaultValue="" onChange={(e) => e.target.value && onAnswer(q.field, e.target.value)} aria-label={q.question}>
+          <option value="" disabled>Grahak chuniye</option>
+          {q.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      ) : (
+        <div className="choices">
+          {q.options.map((o) => <button className="choice" key={String(o.value)} onClick={() => onAnswer(q.field, o.value)}>{o.label}</button>)}
+        </div>
+      )}
+      {typed && (
+        <form className="inline-answer" onSubmit={(e) => { e.preventDefault(); if (v) onAnswer(q.field, v); }}>
+          <input className="field" type={q.kind === 'number' ? 'number' : q.kind === 'date' ? 'date' : 'text'} step="any" value={v} onChange={(e) => setV(e.target.value)} aria-label={q.question} />
+          <button className="btn sm">Theek hai</button>
+        </form>
+      )}
+    </div>
+  );
+}

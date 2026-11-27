@@ -1,0 +1,99 @@
+export type Slot = 'morning' | 'evening';
+
+export type Intent =
+  | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
+  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'unknown';
+
+export interface Command {
+  text?: string;
+  intent: Intent;
+  missing: string[];
+  customer: { id: number; name: string } | null;
+  candidates?: { id: number; name: string }[];
+  dates?: string[];
+  date?: string;
+  effective_from?: string | null;
+  qty?: number | null;
+  slot?: Slot | null;
+  purpose?: 'paid' | 'compensation' | null;
+  amount?: number | null;
+  mode?: 'cash' | 'upi' | null;
+  rate?: number | null;
+  name?: string | null;
+  phone?: string | null;
+  all?: boolean;
+  delivered?: boolean;
+  month?: string;
+}
+
+export interface Question {
+  field: string;
+  question: string;
+  options: { value: string | number; label: string }[];
+  kind?: 'select' | 'number' | 'text' | 'date';
+  soft?: boolean;
+}
+
+export interface Conflict { message: string; date?: string; suggest?: { purpose?: string } }
+
+export interface BillLine { label: string; amount: number; strong?: boolean }
+export interface Statement {
+  month: string; from: string; to: string; opening: number; payable: number; closing: number;
+  warnings: string[]; totals: Record<string, number>;
+}
+export interface Bill {
+  empty?: boolean;
+  customer: { id: number; name: string; phone?: string };
+  month: string; through: string; partial: boolean;
+  statement: Statement; lines: BillLine[]; whatsapp: string; waLink: string;
+  versions: { version: number; closing: number; finalized_by: string; created_at: string }[];
+  changedSinceFinal: boolean;
+}
+
+export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string }
+
+export interface Preview {
+  command: Command;
+  readback: string;
+  questions: Question[];
+  ready: boolean;
+  readOnly: boolean;
+  warnings: string[];
+  conflicts: Conflict[];
+  unresolved?: string;
+  bill?: Bill;
+  pending?: PendingRow[];
+}
+
+export interface DeliveryItem {
+  id: number; name: string; phone?: string; qty: number; regularQty: number; slot: Slot; regularSlot: Slot;
+  extras: { qty: number; purpose: 'paid' | 'compensation'; by?: string }[];
+  tags: string[]; total?: number; skipBy?: string;
+}
+export interface DeliveryDay {
+  date: string; morning: DeliveryItem[]; evening: DeliveryItem[]; skipped: DeliveryItem[];
+  totals: { morning: number; evening: number };
+}
+
+export interface CustomerSummary {
+  id: number; name: string; phone?: string; start_date: string; qty: number; slot: Slot; rate: number;
+  balance: number; lastMonthDue: number; runningThisMonth: number;
+  upcoming: { kind: string; date: string; text: string }[];
+}
+
+export interface LedgerEvent {
+  id: number; type: string; date: string; qty?: number; slot?: Slot; purpose?: string; source_text?: string;
+  status: 'confirmed' | 'voided'; recorded_by?: string; voided_by?: string;
+}
+export interface Payment { id: number; date: string; amount: number; mode: 'cash' | 'upi'; status: string; recorded_by?: string }
+
+export interface CustomerDetail {
+  summary: CustomerSummary;
+  events: LedgerEvent[];
+  payments: Payment[];
+  rates: { rate: number; effective_from: string }[];
+}
+
+export interface Activity { id: number; at: string; actor?: string; action: string; customer_name?: string; detail?: { text?: string; forced?: boolean } }
+
+export interface Meta { today: string; version: number; business: string }
