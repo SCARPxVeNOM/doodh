@@ -1,15 +1,29 @@
 import { useEffect } from 'react';
-import { CircleCheck, CircleAlert, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
 
-export interface ToastMsg { text: string; tone: 'ok' | 'error' | 'sync'; id: number }
+export interface ToastMsg {
+  text: string;
+  tone: 'ok' | 'error' | 'sync';
+  id: number;
+  action?: { label: string; run: () => void };
+}
 
 export function Toast({ msg, onDone }: { msg: ToastMsg | null; onDone: () => void }) {
   useEffect(() => {
     if (!msg) return;
-    const t = setTimeout(onDone, msg.tone === 'sync' ? 4500 : 2800);
+    // An offered undo stays long enough to reach for; plain notices clear quickly.
+    const t = setTimeout(onDone, msg.action ? 7000 : msg.tone === 'sync' ? 4500 : 2800);
     return () => clearTimeout(t);
   }, [msg, onDone]);
   if (!msg) return null;
   const Icon = msg.tone === 'error' ? CircleAlert : msg.tone === 'sync' ? RefreshCw : CircleCheck;
-  return <div className="toast" role="status" key={msg.id}><Icon />{msg.text}</div>;
+  return (
+    <div className={`toast ${msg.tone}`} role="status" key={msg.id}>
+      <Icon />
+      <span>{msg.text}</span>
+      {msg.action && (
+        <button className="toast-action" onClick={() => { msg.action!.run(); onDone(); }}>{msg.action.label}</button>
+      )}
+    </div>
+  );
 }

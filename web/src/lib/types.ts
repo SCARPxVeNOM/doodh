@@ -50,7 +50,7 @@ export interface Bill {
   changedSinceFinal: boolean;
 }
 
-export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string }
+export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string | null }
 
 export interface Preview {
   command: Command;
@@ -65,8 +65,20 @@ export interface Preview {
   pending?: PendingRow[];
 }
 
+export interface CommitResult {
+  ok: boolean; message?: string; error?: string; conflicts?: Conflict[];
+  undo?: { events: number[]; payments: number[] };
+}
+
+export interface CalendarDay {
+  date: string; none?: boolean; litres?: number; qty?: number; regularQty?: number; slot?: Slot; regularSlot?: Slot;
+  skip?: boolean; skipBy?: string | null; notReceived?: boolean; rate?: number | null;
+  extras?: { qty: number; purpose: 'paid' | 'compensation'; by?: string }[];
+}
+export interface MonthCalendar { month: string; today: string; start: string; days: CalendarDay[] }
+
 export interface DeliveryItem {
-  id: number; name: string; phone?: string; qty: number; regularQty: number; slot: Slot; regularSlot: Slot;
+  id: number; name: string; phone?: string; qty: number; regularQty: number; slot: Slot; regularSlot: Slot; notReceived?: boolean;
   extras: { qty: number; purpose: 'paid' | 'compensation'; by?: string }[];
   tags: string[]; total?: number; skipBy?: string;
 }
@@ -82,10 +94,10 @@ export interface CustomerSummary {
 }
 
 export interface LedgerEvent {
-  id: number; type: string; date: string; qty?: number; slot?: Slot; purpose?: string; source_text?: string;
-  status: 'confirmed' | 'voided'; recorded_by?: string; voided_by?: string;
+  id: number; type: string; date: string; qty?: number; slot?: Slot; purpose?: string; source_text?: string; note?: string;
+  status: 'confirmed' | 'voided'; recorded_by?: string; voided_by?: string; created_at: string;
 }
-export interface Payment { id: number; date: string; amount: number; mode: 'cash' | 'upi'; status: string; recorded_by?: string }
+export interface Payment { id: number; date: string; amount: number; mode: 'cash' | 'upi'; status: string; recorded_by?: string; voided_by?: string }
 
 export interface CustomerDetail {
   summary: CustomerSummary;

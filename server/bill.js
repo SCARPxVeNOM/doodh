@@ -1,12 +1,12 @@
 // Customer-facing bill (parchi) built only from the deterministic statement.
-import { fmtDate, fmtDates, fmtMonth } from './dates.js';
+import { fmtDate, fmtDates, fmtMonth, fmtSpan } from './dates.js';
 import { fmtQty, fmtRs } from './actions.js';
 
 export function billLines(st) {
   const lines = [];
   if (st.opening) lines.push({ label: 'Pichhla baaki (opening balance)', amount: st.opening });
   for (const g of st.regular) {
-    lines.push({ label: `Doodh ${fmtDate(g.from)}–${fmtDate(g.to)}: ${g.litres} L × ${fmtRs(g.rate)}`, amount: g.amount });
+    lines.push({ label: `Doodh ${fmtSpan(g.from, g.to)}: ${g.litres} L × ${fmtRs(g.rate)}`, amount: g.amount });
   }
   for (const x of st.paidExtras) lines.push({ label: `Extra ${fmtDate(x.date)}: ${fmtQty(x.qty)} × ${fmtRs(x.rate)}`, amount: x.amount });
   if (st.skips.length) {
@@ -27,7 +27,7 @@ export function billLines(st) {
   }
   for (const n of st.notReceived) lines.push({ label: `Doodh nahi mila ${fmtDate(n.date)}: ${fmtQty(n.qty)}`, amount: -n.amount });
   lines.push({ label: 'Kul dena (total payable)', amount: st.payable, strong: true });
-  for (const p of st.payments) lines.push({ label: `Payment mila ${fmtDate(p.date)} (${p.mode.toUpperCase()})`, amount: -p.amount });
+  for (const p of st.payments) lines.push({ label: `Payment mila ${fmtDate(p.date)} (${p.mode === 'upi' ? 'UPI' : 'Cash'})`, amount: -p.amount });
   lines.push({ label: st.closing >= 0 ? 'Baaki (balance due)' : 'Advance jama', amount: st.closing, strong: true });
   return lines;
 }

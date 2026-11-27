@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Plus, ReceiptText, Search } from 'lucide-react';
+import { ArrowLeft, CalendarClock, MessageCircle, Phone, Plus, ReceiptText, Search, X } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtDate, qtyLabel, rs, slotLabel } from '../lib/format';
+import { fmtDate, fmtDateSpan, qtyLabel, rs, slotLabel } from '../lib/format';
 import type { CustomerDetail, CustomerSummary, LedgerEvent } from '../lib/types';
+import { MilkCalendar } from '../components/MilkCalendar';
 
 export default function Customers(props: Shared) {
   const { tick, focusCustomer } = props;
@@ -51,83 +52,137 @@ export default function Customers(props: Shared) {
   );
 }
 
-const EVENT: Record<string, string> = { skip: 'Doodh band', extra: 'Extra', temp_qty: 'Quantity badli', slot_change: 'Samay badla', not_received: 'Doodh nahi mila' };
-const describe = (e: LedgerEvent) => [
-  EVENT[e.type] || e.type,
-  e.qty ? qtyLabel(e.qty) : '',
-  e.purpose ? (e.purpose === 'compensation' ? 'compensation' : 'paid') : '',
-  e.slot ? slotLabel(e.slot).toLowerCase() : '',
-].filter(Boolean).join(', ');
+const EVENT: Record<string, string> = { skip: 'Doodh band', extra: 'Extra doodh', temp_qty: 'Quantity badli', slot_change: 'Samay badla', not_received: 'Doodh nahi mila' };
 
-function Profile({ id, onBack, tick, notify, go }: Shared & { id: number; onBack: () => void }) {
+interface EventGroup { key: string; e: LedgerEvent; dates: string[]; ids: number[] }
+
+// One spoken instruction ("13 se 15 tak band") is stored as one record per day.
+// Show it as one line again, with one cancel for all of its days.
+function groupEvents(events: LedgerEvent[]): EventGroup[] {
+  const groups = new Map<string, EventGroup>();
+  for (const e of events) {
+    const key = [e.type, e.created_at, e.recorded_by, e.source_text, e.qty, e.purpose, e.slot, e.status].join('|');
+    const g = groups.get(key) || { key, e, dates: [], ids: [] };
+    g.dates.push(e.date);
+    g.ids.push(e.id);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+const describe = (g: EventGroup) => {
+  const e = g.e;
+  const bits = [EVENT[e.type] || e.type];
+  if (e.qty) bits.push(qtyLabel(e.qty));
+  if (e.purpose) bits.push(e.purpose === 'compensation' ? 'compensation' : 'paid');
+  if (e.slot) bits.push(slotLabel(e.slot).toLowerCase());
+  if (g.dates.length > 1) bits.push(`${g.dates.length} din`);
+  return bits.join(', ');
+};
+
+function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id: number; onBack: () => void }) {
   const [d, setD] = useState<CustomerDetail | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
-  const load = () => api<CustomerDetail>(`/api/customers/${id}`).then(setD);
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id, tick]);
 
-  // Two taps to cancel a record. It is marked void, never deleted.
-  async function voidIt(kind: 'events' | 'payments', rid: number) {
-    const key = `${kind}${rid}`;
-    if (armed !== key) { setArmed(key); setTimeout(() => setArmed((a) => (a === key ? null : a)), 3000); return; }
-    await api(`/api/${kind}/${rid}/void`, { method: 'POST' });
-    notify('Cancel ho gaya. Purani entry log mein rahegi.');
+  useEffect(() => {
+    let live = true;
+    api<CustomerDetail>(`/api/customers/${id}`).then((x) => { if (live) setD(x); });
+    return () => { live = false; };
+  }, [id, tick]);
+
+  // Two taps to cancel. Records are marked void, never deleted, and the log keeps both.
+  async function cancel(key: string, body: { events?: number[]; payments?: number[] }) {
+    if (armed !== key) {
+      setArmed(key);
+      setTimeout(() => setArmed((a) => (a === key ? null : a)), 3500);
+      return;
+    }
     setArmed(null);
-    load();
+    try {
+      await api('/api/void', { method: 'POST', body });
+      notify('Cancel ho gaya. Purani entry log mein rahegi.');
+      refresh();
+    } catch (err) { notify((err as Error).message, 'error'); }
   }
 
   if (!d) return null;
   const s = d.summary;
+  const groups = groupEvents(d.events);
+  const tel = s.phone?.replace(/\D/g, '');
   return (
     <>
       <button className="btn quiet sm" onClick={onBack}><ArrowLeft />Sab grahak</button>
       <div className="profile-head">
         <span className="initial">{s.name.charAt(0)}</span>
         <div>
-          <h1 className="page-title" style={{ fontSize: '2rem' }}>{s.name}</h1>
+          <h1 className="page-title" style={{ fontSize: 'clamp(1.7rem, 5vw, 2.2rem)' }}>{s.name}</h1>
           <div className="muted">{s.phone || 'Phone number nahi hai'}, {fmtDate(s.start_date)} se grahak</div>
         </div>
+      </div>
+      <div className="profile-actions">
+        <button className="btn" onClick={() => go('accounts', { customerId: id })}><ReceiptText />Bill dekhiye</button>
+        {tel && <a className="btn quiet" href={`tel:${tel}`}><Phone />Call</a>}
+        {tel && <a className="btn quiet" href={`https://wa.me/${tel.length === 10 ? `91${tel}` : tel}`} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a>}
       </div>
       <dl className="stats">
         <div><dt>Roz ka doodh</dt><dd className="num">{qtyLabel(s.qty)} {slotLabel(s.slot).toLowerCase()}</dd></div>
         <div><dt>Rate</dt><dd className="num">{rs(s.rate)} / L</dd></div>
-        <div><dt>Pichhle mahine ka baaki</dt><dd className="num" style={{ color: s.lastMonthDue > 0 ? 'var(--khata)' : undefined }}>{rs(s.lastMonthDue)}</dd></div>
+        <div><dt>Pichhle mahine ka baaki</dt><dd className={`num${s.lastMonthDue > 0 ? ' due' : ''}`}>{rs(s.lastMonthDue)}</dd></div>
         <div><dt>Is mahine ab tak</dt><dd className="num">{rs(s.runningThisMonth)}</dd></div>
       </dl>
       {s.upcoming.length > 0 && (
-        <div className="upcoming">Aage ke badlaav: {s.upcoming.map((u) => `${fmtDate(u.date)} se ${u.text}`).join('; ')}</div>
+        <div className="upcoming"><CalendarClock />Aage: {s.upcoming.map((u) => `${fmtDate(u.date)} se ${u.text}`).join('; ')}</div>
       )}
-      <div className="bill-actions" style={{ marginTop: 0, marginBottom: 24 }}>
-        <button className="btn quiet" onClick={() => go('accounts', { customerId: id })}><ReceiptText />Bill dekhiye</button>
-      </div>
 
-      <h2 className="h2" style={{ marginBottom: 6 }}>Badlaav</h2>
+      <MilkCalendar id={id} today={meta.today} tick={tick} />
+
+      <h2 className="h2 section-gap">Badlaav</h2>
       <ul className="timeline">
-        {d.events.length === 0 && <li className="muted">Koi badlaav nahi. Roz regular doodh ja raha hai.</li>}
-        {d.events.map((e) => (
-          <li key={e.id} className={e.status === 'voided' ? 'void' : ''}>
-            <span className="d">{fmtDate(e.date)}</span>
-            <div>
-              <div className="what">{describe(e)}</div>
-              <div className="src">{e.source_text ? `“${e.source_text}”` : ''} {e.recorded_by}{e.status === 'voided' ? `, ${e.voided_by} ne cancel kiya` : ''}</div>
-            </div>
-            {e.status === 'confirmed' ? <button className="link-danger" onClick={() => voidIt('events', e.id)}>{armed === `events${e.id}` ? 'Pakka?' : 'Cancel'}</button> : <span />}
-          </li>
-        ))}
+        {groups.length === 0 && <li className="muted">Koi badlaav nahi. Roz regular doodh ja raha hai.</li>}
+        {groups.map((g) => {
+          const voided = g.e.status === 'voided';
+          const key = `e${g.key}`;
+          return (
+            <li key={g.key} className={voided ? 'void' : ''}>
+              <span className="d">{fmtDateSpan(g.dates)}</span>
+              <div>
+                <div className="what">{describe(g)}</div>
+                <div className="src">
+                  {g.e.source_text && g.e.source_text !== '(form)' ? `“${g.e.source_text}”, ` : ''}{g.e.recorded_by} ne darj kiya
+                  {voided ? `; ${g.e.voided_by} ne cancel kiya` : ''}
+                </div>
+              </div>
+              {!voided ? (
+                <button className={`row-cancel${armed === key ? ' armed' : ''}`} onClick={() => cancel(key, { events: g.ids })} aria-label={`${describe(g)} cancel kariye`}>
+                  {armed === key ? (g.ids.length > 1 ? `Pakka? ${g.ids.length} din` : 'Pakka?') : <><X />Cancel</>}
+                </button>
+              ) : <span />}
+            </li>
+          );
+        })}
       </ul>
 
-      <h2 className="h2" style={{ marginBottom: 6 }}>Payment</h2>
+      <h2 className="h2 section-gap">Payment</h2>
       <ul className="timeline">
         {d.payments.length === 0 && <li className="muted">Abhi tak koi payment nahi aaya.</li>}
-        {d.payments.map((p) => (
-          <li key={p.id} className={p.status === 'voided' ? 'void' : ''}>
-            <span className="d">{fmtDate(p.date)}</span>
-            <div><div className="what num" style={{ fontSize: '1.15rem' }}>{rs(p.amount)}</div><div className="src">{p.mode === 'upi' ? 'UPI' : 'Cash'}, {p.recorded_by} ne darj kiya</div></div>
-            {p.status === 'confirmed' ? <button className="link-danger" onClick={() => voidIt('payments', p.id)}>{armed === `payments${p.id}` ? 'Pakka?' : 'Cancel'}</button> : <span />}
-          </li>
-        ))}
+        {d.payments.map((p) => {
+          const voided = p.status === 'voided';
+          const key = `p${p.id}`;
+          return (
+            <li key={p.id} className={voided ? 'void' : ''}>
+              <span className="d">{fmtDate(p.date)}</span>
+              <div><div className="what num" style={{ fontSize: '1.15rem' }}>{rs(p.amount)}</div><div className="src">{p.mode === 'upi' ? 'UPI' : 'Cash'}, {p.recorded_by} ne darj kiya{voided ? `; ${p.voided_by} ne cancel kiya` : ''}</div></div>
+              {!voided ? (
+                <button className={`row-cancel${armed === key ? ' armed' : ''}`} onClick={() => cancel(key, { payments: [p.id] })} aria-label={`${rs(p.amount)} payment cancel kariye`}>
+                  {armed === key ? 'Pakka?' : <><X />Cancel</>}
+                </button>
+              ) : <span />}
+            </li>
+          );
+        })}
       </ul>
 
-      <h2 className="h2" style={{ marginBottom: 6 }}>Rate ka itihaas</h2>
+      <h2 className="h2 section-gap">Rate ka itihaas</h2>
       <ul className="timeline">
         {d.rates.map((r, i) => <li key={i}><span className="d">{fmtDate(r.effective_from)}</span><div className="num">{rs(r.rate)} / litre</div><span /></li>)}
       </ul>

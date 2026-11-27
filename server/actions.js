@@ -146,23 +146,28 @@ export function commit(db, cmd, actor, { force = false, today }) {
   const cid = cmd.customer?.id;
   const src = cmd.text || null;
   const note = readback(cmd);
+  // IDs of what this save created, so the family can undo a misheard command straight away.
+  const undo = { events: [], payments: [] };
+  const addEvent = (type, date, qty, slot, purpose) => {
+    undo.events.push(Number(insEvent.run(cid, type, date, qty, slot, purpose, note, src, actor).lastInsertRowid));
+  };
 
   return tx(db, () => {
     switch (cmd.intent) {
       case 'skip':
-        for (const d of cmd.dates) insEvent.run(cid, 'skip', d, null, null, null, note, src, actor);
+        for (const d of cmd.dates) addEvent('skip', d, null, null, null);
         break;
       case 'extra':
-        for (const d of cmd.dates) insEvent.run(cid, 'extra', d, cmd.qty, null, cmd.purpose, note, src, actor);
+        for (const d of cmd.dates) addEvent('extra', d, cmd.qty, null, cmd.purpose);
         break;
       case 'temp_qty':
-        for (const d of cmd.dates) insEvent.run(cid, 'temp_qty', d, cmd.qty, null, null, note, src, actor);
+        for (const d of cmd.dates) addEvent('temp_qty', d, cmd.qty, null, null);
         break;
       case 'slot_change':
-        for (const d of cmd.dates) insEvent.run(cid, 'slot_change', d, null, cmd.slot, null, note, src, actor);
+        for (const d of cmd.dates) addEvent('slot_change', d, null, cmd.slot, null);
         break;
       case 'not_received':
-        for (const d of cmd.dates) insEvent.run(cid, 'not_received', d, cmd.qty ?? null, null, null, note, src, actor);
+        for (const d of cmd.dates) addEvent('not_received', d, cmd.qty ?? null, null, null);
         break;
       case 'ongoing_qty':
       case 'ongoing_slot': {
@@ -180,8 +185,8 @@ export function commit(db, cmd, actor, { force = false, today }) {
         return { ok: true, message: cmd.all ? `${targets.length} customers ka rate update hua.` : 'Rate save ho gaya.' };
       }
       case 'payment':
-        db.prepare('INSERT INTO payments (customer_id, date, amount, mode, reference, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)')
-          .run(cid, cmd.date, cmd.amount, cmd.mode, cmd.reference || null, src, actor);
+        undo.payments.push(Number(db.prepare('INSERT INTO payments (customer_id, date, amount, mode, reference, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)')
+          .run(cid, cmd.date, cmd.amount, cmd.mode, cmd.reference || null, src, actor).lastInsertRowid));
         break;
       case 'add_customer': {
         const r = db.prepare('INSERT INTO customers (name, phone, start_date, created_by) VALUES (?,?,?,?)').run(cmd.name, cmd.phone || null, cmd.start_date, actor);
@@ -195,7 +200,7 @@ export function commit(db, cmd, actor, { force = false, today }) {
         return { ok: false, error: 'Is command ko save nahi kar sakte.' };
     }
     audit(db, actor, cmd.intent, cid, { text: note, source: src, forced: force && conflicts.length > 0 });
-    return { ok: true, message: 'Save ho gaya. Dono phone par dikhega.' };
+    return { ok: true, message: 'Save ho gaya. Dono phone par dikhega.', undo };
   });
 }
 
@@ -265,6 +270,19 @@ export function deliveryList(db, date) {
     out.totals[p.slot] = round2(out.totals[p.slot] + item.total);
   }
   return out;
+}
+
+// What the app says back for read-only questions: the answer itself.
+export function pendingReadback(list) {
+  if (!list.length) return 'Pichhle mahine tak sabka paisa aa gaya hai. Kisi ka baaki nahi.';
+  const total = round2(list.reduce((s, p) => s + p.due, 0));
+  return `${list.length} ${list.length === 1 ? 'grahak' : 'grahakon'} ka kul ${fmtRs(total)} baaki hai. Sabse zyada ${list[0].name} ka, ${fmtRs(list[0].due)}.`;
+}
+
+export function billReadback(name, st) {
+  if (st.closing > 0) return `${name} ka ${fmtMonth(st.month)} tak ${fmtRs(st.closing)} baaki hai.`;
+  if (st.closing < 0) return `${name} ka ${fmtRs(-st.closing)} advance jama hai.`;
+  return `${name} ka ${fmtMonth(st.month)} ka poora hisaab clear hai.`;
 }
 
 export function pendingList(db, today) {

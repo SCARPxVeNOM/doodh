@@ -1,20 +1,31 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Moon, Phone, Sun } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Moon, Phone, Printer, Send, Sun } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtDate, qtyLabel, weekday } from '../lib/format';
+import { addDays, fmtDate, qtyLabel, slotLabel, weekday } from '../lib/format';
 import type { DeliveryDay, DeliveryItem, Slot } from '../lib/types';
 
-const shift = (d: string, n: number) => {
-  const t = new Date(`${d}T00:00:00Z`);
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
-};
+const shift = addDays;
+
+// Plain text for whoever does the round: quantities first, names after, changes spelled out.
+function shareText(day: DeliveryDay, slot: Slot, rel: string) {
+  const list = day[slot];
+  const off = day.skipped.filter((s) => s.slot === slot);
+  const lines = [
+    `*${slotLabel(slot)} ki delivery, ${rel} ${fmtDate(day.date)}*`,
+    `${list.length} ghar, ${day.totals[slot]} litre`,
+    '',
+    ...list.map((i) => `${qtyLabel(i.total)}  ${i.name}${i.tags.length ? `  (${i.tags.join(', ')})` : ''}`),
+  ];
+  if (off.length) lines.push('', `Doodh band: ${off.map((o) => o.name).join(', ')}`);
+  return lines.join('\n');
+}
 
 export default function Delivery({ meta, tick }: Shared) {
   const [date, setDate] = useState(meta.today);
   const [slot, setSlot] = useState<Slot>('morning');
   const [day, setDay] = useState<DeliveryDay | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => { api<DeliveryDay>(`/api/delivery?date=${date}`).then(setDay); }, [date, tick]);
 
@@ -31,10 +42,14 @@ export default function Delivery({ meta, tick }: Shared) {
         </div>
         <div className="day-picker">
           <button className="icon-btn" onClick={() => setDate(shift(date, -1))} aria-label="Pichhla din"><ChevronLeft /></button>
-          <label className="day">
-            {rel}<small>{fmtDate(date)}</small>
-            <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ position: 'absolute', opacity: 0, width: 1, height: 1 }} />
-          </label>
+          <button
+            className="day"
+            onClick={() => { try { picker.current?.showPicker(); } catch { picker.current?.focus(); } }}
+            aria-label={`${rel}, ${fmtDate(date)}. Tareekh badalne ke liye dabaiye`}
+          >
+            <span><CalendarDays />{rel}</span><small>{fmtDate(date)}</small>
+          </button>
+          <input ref={picker} className="sr-only" type="date" tabIndex={-1} aria-hidden="true" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
           <button className="icon-btn" onClick={() => setDate(shift(date, 1))} aria-label="Agla din"><ChevronRight /></button>
         </div>
       </div>
@@ -51,6 +66,13 @@ export default function Delivery({ meta, tick }: Shared) {
       {day && (list.length ? (
         <ul className="route">{list.map((i) => <Row key={i.id} i={i} />)}</ul>
       ) : <div className="route empty-state">Is samay koi delivery nahi hai.</div>)}
+
+      {day && list.length > 0 && (
+        <div className="bill-actions no-print">
+          <a className="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(shareText(day, slot, rel))}`} target="_blank" rel="noopener"><Send />List WhatsApp par bhejiye</a>
+          <button className="btn quiet" onClick={() => window.print()}><Printer />Print</button>
+        </div>
+      )}
 
       {off.length > 0 && (
         <>
@@ -71,6 +93,7 @@ function Row({ i, off = false }: { i: DeliveryItem; off?: boolean }) {
         <div className="who-name">{i.name}</div>
         {off && <div className="faint small">Skip{i.skipBy ? `, ${i.skipBy} ne darj kiya` : ''}</div>}
         {!off && i.tags.map((t) => <div key={t} className={`why${/compensation/.test(t) ? ' comp' : ''}`}>{t}</div>)}
+        {!off && i.notReceived && <div className="why missing">Shikayat: doodh nahi mila</div>}
       </div>
       {i.phone ? <a className="call" href={`tel:${i.phone}`} aria-label={`${i.name} ko call kariye`}><Phone /></a> : <span />}
     </li>

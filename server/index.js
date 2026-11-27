@@ -1,11 +1,11 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, audit, getVersion, resetDb } from './db.js';
-import { todayIST, monthOf, monthEnd } from './dates.js';
+import { openDb, audit, getVersion, resetDb, tx } from './db.js';
+import { todayIST, monthOf, monthEnd, eachDay } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { preview, applyAnswer, commit, customerSummary, deliveryList, pendingList } from './actions.js';
-import { loadCustomerContext, statementFor } from './ledger.js';
+import { preview, applyAnswer, commit, customerSummary, deliveryList, pendingList, pendingReadback, billReadback } from './actions.js';
+import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { seedDemo } from './seed.js';
 
@@ -63,8 +63,14 @@ export function createApp(db) {
   // Bills and "who owes" are read-only: answer them straight away.
   function withReadOnlyData(p) {
     const cmd = p.command;
-    if (cmd.intent === 'query_pending') p.pending = pendingList(db, today());
-    if (cmd.intent === 'bill' && cmd.customer) p.bill = buildBill(cmd.customer.id, cmd.month);
+    if (cmd.intent === 'query_pending') {
+      p.pending = pendingWithReminders();
+      p.readback = pendingReadback(p.pending);
+    }
+    if (cmd.intent === 'bill' && cmd.customer) {
+      p.bill = buildBill(cmd.customer.id, cmd.month);
+      if (p.bill && !p.bill.empty) p.readback = billReadback(p.bill.customer.name, p.bill.statement);
+    }
     return p;
   }
 
@@ -109,6 +115,54 @@ export function createApp(db) {
     }));
   }
 
+  // Cancel several records at once: an undo right after saving, or every day of one
+  // instruction from the customer's timeline. One entry in the family log.
+  app.post('/api/void', wrap((req, res) => {
+    const pick = (v) => (Array.isArray(v) ? v.map(Number).filter(Number.isInteger).slice(0, 400) : []);
+    const ids = { events: pick(req.body.events), payments: pick(req.body.payments) };
+    const out = tx(db, () => {
+      const done = [];
+      for (const table of ['events', 'payments']) {
+        for (const id of ids[table]) {
+          const row = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
+          if (!row || row.status !== 'confirmed') continue;
+          db.prepare(`UPDATE ${table} SET status='voided', voided_by=?, voided_at=datetime('now') WHERE id=?`).run(actor(req), id);
+          done.push(row);
+        }
+      }
+      if (done.length) {
+        const first = done[0];
+        const what = first.note || first.source_text || '';
+        audit(db, actor(req), req.body.undo ? 'undo' : 'void', first.customer_id, {
+          text: `${req.body.undo ? 'Wapas liya' : 'Cancel kiya'}: ${what}${done.length > 1 ? ` (${done.length} entries)` : ''}`,
+        });
+      }
+      return done.length;
+    });
+    res.status(out ? 200 : 404).json({ ok: out > 0, count: out });
+  }));
+
+  // One month of a customer's milk, day by day, from the same rules the bill uses.
+  app.get('/api/customers/:id/calendar', wrap((req, res) => {
+    const id = Number(req.params.id);
+    const ctx = loadCustomerContext(db, id);
+    if (!ctx) return res.status(404).json({ error: 'Customer nahi mila' });
+    const month = /^\d{4}-\d{2}$/.test(String(req.query.month)) ? String(req.query.month) : monthOf(today());
+    const days = [];
+    for (const date of eachDay(`${month}-01`, monthEnd(month))) {
+      const p = dayPlan(ctx, date);
+      if (!p) { days.push({ date, none: true }); continue; }
+      const extras = p.extras.map((e) => ({ qty: e.qty, purpose: e.purpose, by: e.recorded_by }));
+      const litres = p.skip ? 0 : Math.round((p.qty + extras.reduce((s, e) => s + e.qty, 0)) * 1000) / 1000;
+      days.push({
+        date, litres, qty: p.qty, regularQty: p.regularQty, slot: p.slot, regularSlot: p.regularSlot,
+        skip: Boolean(p.skip), skipBy: p.skip?.recorded_by || null,
+        notReceived: Boolean(p.notReceived), extras, rate: p.rate,
+      });
+    }
+    res.json({ month, today: today(), start: ctx.customer.start_date, days });
+  }));
+
   /* ---- Delivery list ---- */
 
   app.get('/api/delivery', wrap((req, res) => res.json(deliveryList(db, String(req.query.date || today())))));
@@ -141,7 +195,9 @@ export function createApp(db) {
   app.post('/api/bill/:id/finalize', wrap((req, res) => {
     const id = Number(req.params.id);
     const month = String(req.body.month);
+    if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: 'Mahina galat hai' });
     const b = buildBill(id, month, true);
+    if (!b || b.empty) return res.status(400).json({ error: 'Is mahine ka koi hisaab nahi hai' });
     const v = (db.prepare('SELECT MAX(version) v FROM bills WHERE customer_id=? AND month=?').get(id, month).v || 0) + 1;
     db.prepare('INSERT INTO bills (customer_id, month, version, closing, snapshot, finalized_by) VALUES (?,?,?,?,?,?)')
       .run(id, month, v, b.statement.closing, JSON.stringify(b.statement), actor(req));
@@ -149,12 +205,16 @@ export function createApp(db) {
     res.json({ ok: true, version: v });
   }));
 
-  app.get('/api/pending', wrap((_req, res) => {
-    const list = pendingList(db, today()).map((p) => {
+  function pendingWithReminders() {
+    return pendingList(db, today()).map((p) => {
       const text = reminderText(p, p.due, p.lastMonth);
-      return { ...p, reminder: text, waLink: waLink(p.phone, text) };
+      return { ...p, reminder: text, waLink: p.phone ? waLink(p.phone, text) : null };
     });
-    res.json({ total: list.reduce((s, p) => s + p.due, 0), list });
+  }
+
+  app.get('/api/pending', wrap((_req, res) => {
+    const list = pendingWithReminders();
+    res.json({ total: Math.round(list.reduce((s, p) => s + p.due, 0) * 100) / 100, list });
   }));
 
   /* ---- Activity (shared family log) ---- */

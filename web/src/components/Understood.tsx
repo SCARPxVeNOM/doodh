@@ -93,7 +93,13 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, saving }: P
       {c.intent === 'query_pending' && p.pending && (
         p.pending.length ? (
           <ul className="dues">
-            {p.pending.map((r) => <li key={r.id}><strong>{r.name}</strong><span className="faint small">is mahine {rs(r.running)}</span><span className="num">{rs(r.due)}</span></li>)}
+            {p.pending.map((r) => (
+              <li key={r.id}>
+                <div><strong>{r.name}</strong><div className="faint small">Is mahine ab tak {rs(r.running)}</div></div>
+                <span className="num">{rs(r.due)}</span>
+                {r.waLink ? <a className="btn whatsapp sm" href={r.waLink} target="_blank" rel="noopener">Yaad dilaiye</a> : <span />}
+              </li>
+            ))}
           </ul>
         ) : <p className="muted">Pichhle mahine tak sabka paisa aa gaya hai.</p>
       )}

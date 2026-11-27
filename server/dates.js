@@ -69,13 +69,20 @@ export function fmtMonth(month) {
   return `${MONTHS_FULL[m - 1]} ${y}`;
 }
 
-// Compact list like "13, 14, 15 Nov" or "30 Nov – 2 Dec" for read-backs.
+// A run of days: "5 Nov", "1–28 Nov" or "30 Nov – 2 Dec".
+export function fmtSpan(from, to) {
+  if (from === to) return fmtDate(from);
+  if (monthOf(from) === monthOf(to)) return `${parseISO(from).getUTCDate()}–${fmtDate(to)}`;
+  return `${fmtDate(from)} – ${fmtDate(to)}`;
+}
+
+// Compact list like "13, 14 Nov", "13–15 Nov" or "30 Nov – 2 Dec" for read-backs.
 export function fmtDates(list) {
   if (!list.length) return '';
   if (list.length === 1) return fmtDate(list[0]);
   const sorted = [...list].sort();
   const contiguous = sorted.every((d, i) => i === 0 || addDays(sorted[i - 1], 1) === d);
-  if (contiguous && sorted.length > 2) return `${fmtDate(sorted[0])} – ${fmtDate(sorted.at(-1))}`;
+  if (contiguous && sorted.length > 2) return fmtSpan(sorted[0], sorted.at(-1));
   const sameMonth = sorted.every((d) => monthOf(d) === monthOf(sorted[0]));
   if (sameMonth) {
     return `${sorted.map((d) => parseISO(d).getUTCDate()).join(', ')} ${MONTHS_EN[parseISO(sorted[0]).getUTCMonth()]}`;

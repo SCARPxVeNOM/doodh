@@ -1,22 +1,39 @@
 import { useEffect, useState } from 'react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { timeAgo } from '../lib/format';
+import { addDays, fmtDate, timeAgo, utcToDate, weekday } from '../lib/format';
 import type { Activity } from '../lib/types';
 import { Avatar } from '../components/Operator';
 
-export default function Log({ tick, notify }: Shared) {
+// The log is read by day ("what changed yesterday?"), so entries are grouped that way.
+const istDay = (at: string) => new Date(utcToDate(at).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
+
+export default function Log({ meta, tick, notify, refresh }: Shared) {
   const [rows, setRows] = useState<Activity[]>([]);
   const [armed, setArmed] = useState(false);
-  useEffect(() => { api<Activity[]>('/api/activity?limit=80').then(setRows); }, [tick]);
+  useEffect(() => {
+    let live = true;
+    api<Activity[]>('/api/activity?limit=120').then((r) => { if (live) setRows(r); });
+    return () => { live = false; };
+  }, [tick]);
 
   async function reset() {
-    if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3000); return; }
-    await api('/api/demo/reset', { method: 'POST' });
+    if (!armed) { setArmed(true); setTimeout(() => setArmed(false), 3500); return; }
     setArmed(false);
-    notify('Demo data dobara load ho gaya');
-    setRows(await api<Activity[]>('/api/activity?limit=80'));
+    try {
+      await api('/api/demo/reset', { method: 'POST' });
+      notify('Demo data dobara load ho gaya');
+      refresh();
+    } catch (e) { notify((e as Error).message, 'error'); }
   }
+
+  const days: { day: string; items: Activity[] }[] = [];
+  for (const r of rows) {
+    const d = istDay(r.at);
+    if (days.at(-1)?.day !== d) days.push({ day: d, items: [] });
+    days.at(-1)!.items.push(r);
+  }
+  const label = (d: string) => (d === meta.today ? 'Aaj' : d === addDays(meta.today, -1) ? 'Kal' : `${weekday(d)}, ${fmtDate(d)}`);
 
   return (
     <>
@@ -25,19 +42,29 @@ export default function Log({ tick, notify }: Shared) {
           <h1 className="page-title">Family log</h1>
           <p className="page-sub">Har confirm ki hui entry: kisne, kab, kya. Kuch mitaya nahi jaata.</p>
         </div>
-        <button className="btn quiet sm" onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</button>
+        <button className={`btn quiet sm${armed ? ' armed' : ''}`} onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</button>
       </div>
-      <ul className="log">
-        {rows.map((r) => (
-          <li key={r.id}>
-            <Avatar name={r.actor} />
-            <div>
-              <div className="t"><strong>{r.actor}</strong> {r.detail?.text || r.action}</div>
-              <div className="w">{timeAgo(r.at)}{r.detail?.forced ? ', conflict dekhkar bhi save kiya' : ''}</div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {days.map(({ day, items }) => (
+        <section key={day} className="log-day">
+          <h2 className="log-date">{label(day)}<span>{items.length} {items.length === 1 ? 'entry' : 'entries'}</span></h2>
+          <ul className="log">
+            {items.map((r) => {
+              const who = r.actor === 'Seed' ? 'Demo' : r.actor;
+              const undone = r.action === 'undo' || r.action === 'void' || r.action.startsWith('void_');
+              return (
+                <li key={r.id} className={undone ? 'undone' : ''}>
+                  <Avatar name={who} />
+                  <div>
+                    <div className="t"><strong>{who}</strong> {r.detail?.text || r.action}</div>
+                    <div className="w">{timeAgo(r.at)}{r.detail?.forced ? ', chetavni dekhkar bhi save kiya' : ''}</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      {rows.length === 0 && <p className="empty-state">Abhi koi entry nahi hai. Bolo tab se pehli entry kariye.</p>}
     </>
   );
 }

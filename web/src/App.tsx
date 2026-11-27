@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpenText, History, Mic, Truck, Users } from 'lucide-react';
+import { BookOpenText, History, Mic, Truck, Users, WifiOff } from 'lucide-react';
 import { api } from './lib/api';
 import { storage } from './lib/format';
 import type { Activity, Meta } from './lib/types';
@@ -26,7 +26,8 @@ export interface Shared {
   meta: Meta;
   operator: string;
   tick: number; // bumps whenever either family phone saves something
-  notify: (text: string, tone?: ToastMsg['tone']) => void;
+  notify: (text: string, tone?: ToastMsg['tone'], action?: ToastMsg['action']) => void;
+  refresh: () => void;
   go: (v: View, opts?: { customerId?: number }) => void;
   focusCustomer: number | null;
 }
@@ -45,15 +46,25 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [focusCustomer, setFocusCustomer] = useState<number | null>(null);
+  const [online, setOnline] = useState(true);
   const version = useRef<number | null>(null);
 
-  const notify = useCallback((text: string, tone: ToastMsg['tone'] = 'ok') => setToast({ text, tone, id: Date.now() }), []);
+  const notify = useCallback((text: string, tone: ToastMsg['tone'] = 'ok', action?: ToastMsg['action']) => setToast({ text, tone, id: Date.now(), action }), []);
+  const refresh = useCallback(() => setTick((x) => x + 1), []);
 
+  // Each tab is a history entry, so the phone's Back button returns to the previous tab.
   const go = useCallback((v: View, opts?: { customerId?: number }) => {
     setFocusCustomer(opts?.customerId ?? null);
     setView(v);
-    history.replaceState(null, '', `#${v}`);
+    if (location.hash !== `#${v}`) history.pushState(null, '', `#${v}`);
     window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const sync = () => { setFocusCustomer(null); setView(viewFromHash()); };
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
   }, []);
 
   useEffect(() => {
@@ -61,10 +72,12 @@ export default function App() {
   }, []);
 
   // Both phones poll a version number; a change by Maa shows up for Bhai within seconds.
+  // A failed poll means saves would fail too, so the app says so instead of pretending.
   useEffect(() => {
-    const t = setInterval(async () => {
+    const poll = async () => {
       try {
         const { version: v } = await api<{ version: number }>('/api/version');
+        setOnline(true);
         if (version.current !== null && v !== version.current) {
           setTick((x) => x + 1);
           const [last] = await api<Activity[]>('/api/activity?limit=1');
@@ -72,17 +85,22 @@ export default function App() {
           if (last?.actor && last.actor !== me && last.actor !== 'Seed') notify(`${last.actor}: ${last.detail?.text || last.action}`, 'sync');
         }
         version.current = v;
-      } catch { /* offline; next poll retries */ }
-    }, 3000);
-    return () => clearInterval(t);
+      } catch { setOnline(false); }
+    };
+    const t = setInterval(poll, 3000);
+    const back = () => { poll(); };
+    const gone = () => setOnline(false);
+    window.addEventListener('online', back);
+    window.addEventListener('offline', gone);
+    return () => { clearInterval(t); window.removeEventListener('online', back); window.removeEventListener('offline', gone); };
   }, [notify]);
 
   if (failed) return <div className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p className="page-sub">{failed}. Server chal raha hai, check kariye, phir page refresh kariye.</p></div>;
   if (!meta) return null;
 
-  const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer };
+  const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, refresh };
   const screen = {
-    speak: <Speak {...shared} onSaved={() => setTick((x) => x + 1)} />,
+    speak: <Speak {...shared} />,
     delivery: <Delivery {...shared} />,
     customers: <Customers {...shared} />,
     accounts: <Accounts {...shared} />,
@@ -102,7 +120,7 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
-          <div className="side-status"><i />Dono phone sync mein</div>
+          <div className={`side-status${online ? '' : ' down'}`} role="status"><i />{online ? 'Dono phone sync mein' : 'Server se sampark nahi'}</div>
         </div>
       </aside>
 
@@ -113,7 +131,15 @@ export default function App() {
         <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
       </header>
 
-      <main className="main">{screen}</main>
+      <main className="main">
+        {!online && (
+          <div className="offline-bar" role="alert">
+            <WifiOff />
+            <span>Server se sampark toot gaya hai. Abhi ki entries save nahi hongi. Net aate hi apne aap jud jayega.</span>
+          </div>
+        )}
+        {screen}
+      </main>
 
       <nav className="bottom-nav" aria-label="Sections">
         {NAV.map(({ id, label, icon: Icon }) => (

@@ -19,14 +19,45 @@ export const qtyLabel = (q?: number | null) => {
 
 export const slotLabel = (s?: string | null) => (s === 'evening' ? 'Shaam' : 'Subah');
 
-export function fmtDateList(list: string[]) {
+export const addDays = (s: string, n: number) => {
+  const t = new Date(`${s}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+
+// "13–15 Oct", "30 Nov – 2 Dec", "13, 15 Oct" or "13 Oct, 2 Nov".
+export function fmtDateSpan(list: string[]) {
   if (!list.length) return '';
-  if (list.length > 3) return `${fmtDate(list[0])} se ${fmtDate(list.at(-1))}, ${list.length} din`;
-  return list.map(fmtDate).join(', ');
+  const d = [...new Set(list)].sort();
+  if (d.length === 1) return fmtDate(d[0]);
+  const day = (s: string) => Number(s.slice(8, 10));
+  const mon = (s: string) => MONTHS[Number(s.slice(5, 7)) - 1];
+  const sameMonth = d.every((x) => x.slice(0, 7) === d[0].slice(0, 7));
+  const contiguous = d.every((x, i) => i === 0 || addDays(d[i - 1], 1) === x);
+  if (contiguous) return sameMonth ? `${day(d[0])}–${day(d.at(-1)!)} ${mon(d[0])}` : `${fmtDate(d[0])} – ${fmtDate(d.at(-1))}`;
+  if (sameMonth) return `${d.map(day).join(', ')} ${mon(d[0])}`;
+  return d.map(fmtDate).join(', ');
 }
 
+export function fmtDateList(list: string[]) {
+  if (!list.length) return '';
+  return list.length > 1 ? `${fmtDateSpan(list)} (${new Set(list).size} din)` : fmtDate(list[0]);
+}
+
+// Short litre figure for tight spaces like a calendar cell.
+export const qtyShort = (q: number) => {
+  const whole = Math.floor(q);
+  const frac = Math.round((q - whole) * 100) / 100;
+  const f: Record<number, string> = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
+  if (frac === 0) return String(whole);
+  if (f[frac]) return `${whole || ''}${f[frac]}`;
+  return String(q);
+};
+
+export const utcToDate = (isoUtc: string) => new Date(`${isoUtc.replace(' ', 'T')}Z`);
+
 export function timeAgo(isoUtc: string) {
-  const t = new Date(`${isoUtc.replace(' ', 'T')}Z`).getTime();
+  const t = utcToDate(isoUtc).getTime();
   const m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return 'abhi';
   if (m < 60) return `${m} min pehle`;

@@ -1,4 +1,4 @@
-// Deterministic billing. The AI never calculates money: every rupee shown to the
+// Deterministic billing. Money is never guessed: every rupee shown to the
 // family comes from these functions, which read only dated records.
 //
 // Closing = Opening + Regular charges + Paid extras − Skip credits

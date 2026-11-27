@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mic, Moon, Square, Sun, SendHorizontal } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtDate, qtyLabel, rs, storage, weekday } from '../lib/format';
+import { fmtDate, qtyLabel, storage, weekday } from '../lib/format';
 import { canListen, speak, stopSpeaking, useVoice, yesNo } from '../lib/speech';
-import type { DeliveryDay, Preview } from '../lib/types';
+import type { CommitResult, DeliveryDay, Preview } from '../lib/types';
 import { Understood } from '../components/Understood';
 
 const SAY_LIKE = [
@@ -16,7 +16,7 @@ const SAY_LIKE = [
   'रमेश को आधा लीटर कंपनसेशन दिया',
 ];
 
-export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSaved: () => void }) {
+export default function Speak({ meta, tick, notify, refresh }: Shared) {
   const [lang, setLang] = useState(storage.get('lang') || 'hi-IN');
   const voice = useVoice(lang);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -30,7 +30,8 @@ export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSave
   useEffect(() => { api<DeliveryDay>(`/api/delivery?date=${meta.today}`).then(setDay).catch(() => {}); }, [meta.today, tick]);
 
   // After every update: read back what was understood, ask what is missing, then listen for the reply.
-  const show = useCallback((p: Preview, { talk = true } = {}) => {
+  // Plain functions on purpose: they must see the current language, not the one from the first render.
+  function show(p: Preview, { talk = true } = {}) {
     setPreview(p);
     voice.setState('idle');
     if (!talk) return;
@@ -38,10 +39,7 @@ export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSave
     const q = p.questions.find((x) => !x.soft) || p.questions[0];
     const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
     let say = p.readback;
-    if (c.intent === 'query_pending' && p.pending) {
-      say = p.pending.length ? `${p.pending.length} logon ka paisa baaki hai. Sabse zyada ${p.pending[0].name} ka, ${rs(p.pending[0].due)}.` : 'Kisi ka paisa baaki nahi hai.';
-    }
-    if (c.intent === 'bill' && p.bill?.statement) say = `${p.bill.customer.name} ka ${rs(p.bill.statement.closing)} baaki hai. WhatsApp ka button dabakar bhejiye.`;
+    if (c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty) say += ' WhatsApp ka button dabakar bhejiye.';
     if (q) say += ` ${q.question}`;
     else if (p.conflicts.length) say += ` Dhyan dijiye. ${p.conflicts[0].message}`;
     else if (canSave) say += ' Sahi hai?';
@@ -50,23 +48,24 @@ export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSave
       if (q) voice.listen((t) => answerSpoken(q.field, t));
       else if (canSave) voice.listen(confirmSpoken);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
 
-  const send = useCallback(async (text: string) => {
+  async function send(text: string) {
     voice.setInterim(text);
     voice.setState('thinking');
     try { show(await api<Preview>('/api/parse', { method: 'POST', body: { text } })); }
     catch (e) { voice.setState('idle'); notify((e as Error).message, 'error'); }
-  }, [show, notify, voice]);
+  }
 
-  const answer = async (field: string, value: string | number) => {
+  async function answer(field: string, value: string | number) {
     if (!previewRef.current) return;
-    show(await api<Preview>('/api/answer', { method: 'POST', body: { command: previewRef.current.command, field, value } }));
-  };
+    try { show(await api<Preview>('/api/answer', { method: 'POST', body: { command: previewRef.current.command, field, value } })); }
+    catch (e) { notify((e as Error).message, 'error'); }
+  }
   async function answerSpoken(field: string, spoken: string) {
     if (!previewRef.current) return;
-    show(await api<Preview>('/api/answer', { method: 'POST', body: { command: previewRef.current.command, field, spoken } }));
+    try { show(await api<Preview>('/api/answer', { method: 'POST', body: { command: previewRef.current.command, field, spoken } })); }
+    catch (e) { voice.setState('idle'); notify((e as Error).message, 'error'); }
   }
   function confirmSpoken(text: string) {
     const v = yesNo(text);
@@ -80,15 +79,28 @@ export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSave
     if (!p) return;
     setSaving(true);
     try {
-      const out = await api<{ ok: boolean; message?: string; error?: string; conflicts?: Preview['conflicts'] }>('/api/commit', { method: 'POST', body: { command: p.command, force } });
+      const out = await api<CommitResult>('/api/commit', { method: 'POST', body: { command: p.command, force } });
       if (out.ok) {
-        notify(out.message || 'Save ho gaya');
-        speak(out.message || 'Save ho gaya');
+        const msg = out.message || 'Save ho gaya';
+        const undo = out.undo && (out.undo.events.length || out.undo.payments.length) ? out.undo : null;
+        // A misheard name or date can be taken back in one tap. The record is voided, never erased.
+        notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo) } : undefined);
+        speak(msg);
         clear();
-        onSaved();
+        refresh();
       } else if (out.conflicts) show({ ...p, conflicts: out.conflicts }, { talk: false });
       else notify(out.error || 'Save nahi hua', 'error');
+    } catch (e) {
+      notify((e as Error).message, 'error');
     } finally { setSaving(false); }
+  }
+
+  async function takeBack(undo: NonNullable<CommitResult['undo']>) {
+    try {
+      await api('/api/void', { method: 'POST', body: { ...undo, undo: true } });
+      notify('Wapas le liya. Log mein dono entries dikhengi.');
+      refresh();
+    } catch (e) { notify((e as Error).message, 'error'); }
   }
 
   function clear() {
@@ -147,7 +159,7 @@ export default function Speak({ meta, tick, notify, onSaved }: Shared & { onSave
         </div>
 
         <form className="type-row" onSubmit={onType}>
-          <input className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ya yahan likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
+          <input className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
           <button className="btn" aria-label="Bhejiye"><SendHorizontal /></button>
         </form>
       </div>
