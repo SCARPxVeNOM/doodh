@@ -2,7 +2,8 @@ export type Slot = 'morning' | 'evening';
 
 export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
-  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown';
+  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
+  | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer';
 
 export interface Command {
   text?: string;
@@ -32,6 +33,13 @@ export interface Command {
   several?: boolean;
   qtyDelta?: number;
   baseQty?: number;
+  /** Voice edits: what is being cancelled or changed, in plain words, as read back. */
+  target?: 'payment' | 'extra' | 'not_received' | 'qty' | 'slot' | 'rate' | 'any';
+  lines?: string[];
+  lastBy?: string | null;
+  field?: 'phone' | 'name';
+  oldValue?: string | null;
+  leaving?: boolean;
   /** Set when the rules missed the sentence and Sarvam AI restated it in Hinglish the rules understood. */
   aiText?: string;
 }
@@ -84,7 +92,8 @@ export interface SalesReport { from: string; to: string; rows: SalesRow[]; litre
 
 export interface CommitResult {
   ok: boolean; message?: string; error?: string; conflicts?: Conflict[];
-  undo?: { events: number[]; payments: number[] };
+  /** The save's entry in the family log: "Wapas lo" takes back exactly what it did. */
+  undo?: { audit?: number; events: number[]; payments: number[] };
 }
 
 export interface CalendarDay {
@@ -108,6 +117,9 @@ export interface CustomerSummary {
   id: number; name: string; phone?: string; start_date: string; qty: number; slot: Slot; rate: number;
   balance: number; lastMonthDue: number; runningThisMonth: number;
   upcoming: { kind: string; date: string; text: string }[];
+  /** No milk from this date until the family restarts it ("Ramesh ko wapas jodo"). */
+  stoppedFrom?: string | null;
+  stopsOn?: string | null;
 }
 
 export interface LedgerEvent {
@@ -123,7 +135,7 @@ export interface CustomerDetail {
   rates: { rate: number; effective_from: string }[];
 }
 
-export interface Activity { id: number; at: string; actor?: string; action: string; customer_name?: string; detail?: { text?: string; forced?: boolean } }
+export interface Activity { id: number; at: string; actor?: string; action: string; customer_name?: string; undone?: number; detail?: { text?: string; forced?: boolean } }
 
 // GET /api/summary: the home dashboard's numbers, from the same ledger as the bills.
 export interface SummaryDay { date: string; litres: number; amount: number; received: number }

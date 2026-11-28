@@ -117,7 +117,22 @@ export function openDb(file = process.env.DB_PATH || './data/dairysathi.db') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Columns added after the first release. A database from an older copy gains them on start.
+function migrate(db) {
+  const cols = (t) => new Set(db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name));
+  // Rate and schedule changes can be cancelled by voice: like events, they are voided, never deleted.
+  for (const t of ['schedules', 'rates']) {
+    const c = cols(t);
+    if (!c.has('status')) db.exec(`ALTER TABLE ${t} ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'`);
+    if (!c.has('voided_by')) db.exec(`ALTER TABLE ${t} ADD COLUMN voided_by TEXT`);
+    if (!c.has('voided_at')) db.exec(`ALTER TABLE ${t} ADD COLUMN voided_at TEXT`);
+  }
+  // A save that was taken back ("Wapas lo", "abhi wala wapas lo") is marked, so it is not taken back twice.
+  if (!cols('audit').has('undone')) db.exec('ALTER TABLE audit ADD COLUMN undone INTEGER NOT NULL DEFAULT 0');
 }
 
 // Wrap several writes so they land together or not at all.
@@ -139,9 +154,10 @@ export const bumpVersion = () => (version = Math.max(Date.now(), version + 1));
 export const getVersion = () => version;
 
 export function audit(db, actor, action, customerId, detail) {
-  db.prepare('INSERT INTO audit (actor, action, customer_id, detail) VALUES (?,?,?,?)')
+  const r = db.prepare('INSERT INTO audit (actor, action, customer_id, detail) VALUES (?,?,?,?)')
     .run(actor || null, action, customerId ?? null, typeof detail === 'string' ? detail : JSON.stringify(detail));
   bumpVersion();
+  return Number(r.lastInsertRowid);
 }
 
 export function resetDb(db) {

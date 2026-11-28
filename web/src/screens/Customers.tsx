@@ -42,7 +42,7 @@ export default function Customers(props: Shared) {
               <span className="initial">{c.name.charAt(0)}</span>
               <span>
                 <strong>{c.name}</strong>
-                <div className="meta">{qtyLabel(c.qty)} {slotLabel(c.slot).toLowerCase()}, {rs(c.rate)}/L</div>
+                <div className="meta">{c.stoppedFrom ? `Doodh band, ${fmtDate(c.stoppedFrom)} se` : `${qtyLabel(c.qty)} ${slotLabel(c.slot).toLowerCase()}, ${rs(c.rate)}/L`}</div>
                 {c.upcoming.length > 0 && <div className="soon">{fmtDate(c.upcoming[0].date)} se {c.upcoming[0].text}</div>}
               </span>
               <span className={`owed${c.balance > 0 ? ' due' : ''}`}><span className="num">{rs(c.balance)}</span><small>aaj tak baaki</small></span>
@@ -129,7 +129,7 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
         {tel && <Button asChild variant="outline"><a href={`https://wa.me/${tel.length === 10 ? `91${tel}` : tel}`} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a></Button>}
       </div>
       <dl className="stats">
-        <div><dt>Roz ka doodh</dt><dd className="num">{qtyLabel(s.qty)} {slotLabel(s.slot).toLowerCase()}</dd></div>
+        <div><dt>Roz ka doodh</dt><dd className="num">{s.stoppedFrom ? `Band, ${fmtDate(s.stoppedFrom)} se` : `${qtyLabel(s.qty)} ${slotLabel(s.slot).toLowerCase()}`}</dd></div>
         <div><dt>Rate</dt><dd className="num">{rs(s.rate)} / L</dd></div>
         <div><dt>Pichhle mahine ka baaki</dt><dd className={`num${s.lastMonthDue > 0 ? ' due' : ''}`}>{rs(s.lastMonthDue)}</dd></div>
         <div><dt>Is mahine ab tak</dt><dd className="num">{rs(s.runningThisMonth)}</dd></div>

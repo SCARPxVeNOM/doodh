@@ -24,7 +24,12 @@ export function questions(cmd, customers, today) {
     }
     if (f === 'purpose') qs.push({ field: 'purpose', question: 'Yeh extra doodh paise wala hai ya compensation (chhoote doodh ke badle)?', options: [{ value: 'paid', label: 'Paid extra' }, { value: 'compensation', label: 'Compensation' }] });
     if (f === 'mode') qs.push({ field: 'mode', question: 'Cash mein diye ya UPI se?', options: [{ value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI' }] });
-    if (f === 'duration') qs.push({ field: 'duration', question: `Kya ${fmtQty(cmd.qty)} hamesha ke liye hai, ya sirf kuch din?`, options: [{ value: 'ongoing', label: 'Hamesha (ongoing)' }, { value: '1', label: 'Sirf 1 din' }, { value: '3', label: '3 din' }, { value: '7', label: '7 din' }] });
+    if (f === 'duration') {
+      const days = [{ value: '1', label: 'Sirf 1 din' }, { value: '3', label: '3 din' }, { value: '7', label: '7 din' }];
+      if (cmd.intent === 'skip') qs.push({ field: 'duration', question: `${fmtDate(cmd.effective_from)} se kitne din doodh band rakhna hai? Ya jab tak phir na bolein?`, options: [...days, { value: 'ongoing', label: 'Jab tak phir na bolein' }] });
+      else if (cmd.intent === 'slot_change') qs.push({ field: 'duration', question: `Kya ${slotHi(cmd.slot)} ki delivery hamesha ke liye hai, ya sirf kuch din?`, options: [{ value: 'ongoing', label: 'Hamesha (ongoing)' }, ...days] });
+      else qs.push({ field: 'duration', question: `Kya ${fmtQty(cmd.qty)} hamesha ke liye hai, ya sirf kuch din?`, options: [{ value: 'ongoing', label: 'Hamesha (ongoing)' }, ...days] });
+    }
     if (f === 'start_date') qs.push({ field: 'start_date', question: `${cmd.days} din kab se shuru?`, options: [{ value: today, label: `Aaj (${fmtDate(today)})` }, { value: addDays(today, 1), label: `Kal (${fmtDate(addDays(today, 1))})` }], kind: 'date' });
     if (f === 'dates') qs.push({ field: 'dates', question: 'Kis tareekh ke liye?', options: [{ value: today, label: `Aaj (${fmtDate(today)})` }, { value: addDays(today, 1), label: `Kal (${fmtDate(addDays(today, 1))})` }], kind: 'date' });
     if (f === 'effective_from') qs.push({ field: 'effective_from', question: 'Naya rate kab se lagega?', options: [{ value: addDays(today, 1), label: `Kal se (${fmtDate(addDays(today, 1))})` }, { value: `${monthOf(addDays(`${monthOf(today)}-28`, 5))}-01`, label: 'Agle mahine ki 1 tareekh se' }], kind: 'date' });
@@ -32,7 +37,8 @@ export function questions(cmd, customers, today) {
     if (f === 'rate') qs.push({ field: 'rate', question: 'Rate kitna per litre?', options: [], kind: 'number' });
     if (f === 'qty') qs.push({ field: 'qty', question: 'Roz kitna doodh?', options: [0.25, 0.5, 1, 1.5, 2].map((v) => ({ value: v, label: fmtQty(v) })) });
     if (f === 'slot') qs.push({ field: 'slot', question: 'Subah ya shaam?', options: [{ value: 'morning', label: 'Subah' }, { value: 'evening', label: 'Shaam' }] });
-    if (f === 'name') qs.push({ field: 'name', question: 'Customer ka naam?', options: [], kind: 'text' });
+    if (f === 'name') qs.push({ field: 'name', question: cmd.intent === 'update_customer' ? 'Naya naam kya likhein?' : 'Customer ka naam?', options: [], kind: 'text' });
+    if (f === 'phone') qs.push({ field: 'phone', question: 'Naya phone number boliye (10 ank).', options: [], kind: 'text' });
   }
   if (cmd.confirmPaav && !cmd.missing.includes('qty')) {
     qs.push({ field: 'qty', question: 'Paav matlab 0.25 litre (250 ml) — sahi?', options: [{ value: 0.25, label: 'Haan, 0.25 L' }, { value: 0.5, label: 'Nahi, 0.5 L' }], soft: true });
@@ -45,8 +51,22 @@ export function applyAnswer(cmd, field, value, customers, today) {
   const c = { ...cmd, missing: cmd.missing.filter((m) => m !== field) };
   if (field === 'customer') { const cu = customers.find((x) => String(x.id) === String(value)); c.customer = cu ? { id: cu.id, name: cu.name } : null; c.candidates = []; }
   else if (field === 'duration') {
-    if (value === 'ongoing') { c.intent = 'ongoing_qty'; }
-    else { c.intent = 'temp_qty'; c.dates = dateRange(c.effective_from || today, Number(value)); }
+    const n = Number(value);
+    if (value !== 'ongoing' && !(Number.isInteger(n) && n >= 1 && n <= 62)) return { ...cmd };
+    const from = c.effective_from || today;
+    if (c.intent === 'skip') {
+      // Until told otherwise: a stop with no end, taken back with "phir se shuru karo".
+      if (value === 'ongoing') { c.intent = 'stop'; c.from = from; c.leaving = false; delete c.dates; delete c.effective_from; }
+      else { c.dates = dateRange(from, n); delete c.effective_from; }
+    } else if (c.intent === 'slot_change' || c.intent === 'ongoing_slot') {
+      if (value === 'ongoing') c.intent = 'ongoing_slot';
+      else { c.intent = 'slot_change'; c.dates = dateRange(from, n); delete c.effective_from; }
+    } else if (value === 'ongoing') { c.intent = 'ongoing_qty'; }
+    else { c.intent = 'temp_qty'; c.dates = dateRange(from, n); }
+  } else if (field === 'phone') {
+    const digits = String(value ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+    if (!/^\d{10}$/.test(digits)) return { ...cmd };
+    c.phone = digits;
   } else if (field === 'start_date') { c.dates = dateRange(value, c.days || 1); }
   else if (field === 'dates') { c.dates = [value]; }
   else if (field === 'qty' || field === 'rate' || field === 'amount') {
@@ -69,11 +89,177 @@ function resumeTargets(db, cmd) {
   return cmd.dates?.length ? rows.filter((r) => cmd.dates.includes(r.date)) : rows.filter((r) => r.date >= cmd.from);
 }
 
+/* ---------------- Records a voice edit touches ---------------- */
+
+// Every save notes what it created ("undo") and what it cancelled ("restore"), so it can be taken back later.
+const TABLES = ['events', 'payments', 'schedules', 'rates'];
+const emptySet = () => ({ events: [], payments: [], schedules: [], rates: [], customers: [] });
+const setSize = (set) => (set ? Object.values(set).reduce((n, ids) => n + (ids?.length || 0), 0) : 0);
+const parseDetail = (row) => { try { return JSON.parse(row.detail || '{}') || {}; } catch { return {}; } };
+const ordinal = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+
+// The other records saved by the same sentence: "agle 3 din aadha litre extra" is three rows, cancelled together.
+function sameSave(db, table, id) {
+  const rows = db.prepare("SELECT detail FROM audit WHERE detail LIKE '%\"undo\"%' ORDER BY id DESC LIMIT 2000").all();
+  for (const r of rows) {
+    const ids = parseDetail(r).undo?.[table];
+    if (Array.isArray(ids) && ids.includes(id)) return ids;
+  }
+  return [id];
+}
+
+// The first schedule and rate a customer started with: never cancelled, a customer always needs one.
+const firstRow = (db, table, cid) => db.prepare(`SELECT id FROM ${table} WHERE customer_id=? AND status='confirmed' ORDER BY effective_from, id LIMIT 1`).get(cid)?.id;
+const EV_LABEL = {
+  skip: (e) => 'doodh band',
+  extra: (e) => `${fmtQty(e.qty)} extra (${e.purpose === 'compensation' ? 'compensation' : 'paid'})`,
+  temp_qty: (e) => `${fmtQty(e.qty)} dena`,
+  slot_change: (e) => `${slotHi(e.slot)} ko delivery`,
+  not_received: (e) => 'doodh nahi mila',
+};
+const payLine = (r) => `${fmtDate(r.date)} ka ${fmtRs(r.amount)} ${r.mode === 'upi' ? 'UPI' : 'cash'} payment`;
+
+// Plain words for a set of records, for the read-back: "29 Nov – 1 Dec 0.5 L extra (paid)", "28 Nov ka ₹300 UPI payment".
+export function describeSet(db, set) {
+  const lines = [];
+  const groups = new Map();
+  for (const id of set.events || []) {
+    const e = db.prepare('SELECT * FROM events WHERE id=?').get(id);
+    if (!e) continue;
+    const key = `${e.type}|${e.qty}|${e.slot}|${e.purpose}`;
+    if (!groups.has(key)) groups.set(key, { e, dates: [] });
+    groups.get(key).dates.push(e.date);
+  }
+  for (const { e, dates } of groups.values()) lines.push(`${fmtDates([...new Set(dates)].sort())}: ${(EV_LABEL[e.type] || (() => e.type))(e)}`);
+  for (const id of set.payments || []) { const r = db.prepare('SELECT * FROM payments WHERE id=?').get(id); if (r) lines.push(payLine(r)); }
+  for (const id of set.schedules || []) {
+    const r = db.prepare('SELECT * FROM schedules WHERE id=?').get(id);
+    if (r) lines.push(r.qty > 0 ? `${fmtDate(r.effective_from)} se roz ${fmtQty(r.qty)} ${slotHi(r.slot)}` : `${fmtDate(r.effective_from)} se doodh band`);
+  }
+  for (const id of set.rates || []) { const r = db.prepare('SELECT * FROM rates WHERE id=?').get(id); if (r) lines.push(`${fmtDate(r.effective_from)} se rate ${fmtRs(r.rate)}/litre`); }
+  for (const id of set.customers || []) { const r = db.prepare('SELECT name FROM customers WHERE id=?').get(id); if (r) lines.push(`naya grahak ${r.name}`); }
+  return lines;
+}
+
+// What "Ramesh ka 500 wala payment cancel karo" / "kal wala extra hata do" points at. With a day said:
+// everything of that kind on that day ("kal" is tried as tomorrow, then as yesterday). Without: the latest save.
+function cancelTargets(db, cmd) {
+  const cid = cmd.customer.id;
+  const set = emptySet();
+  const anyDate = Boolean(cmd.dates?.length || cmd.pastDates?.length);
+  const onDays = (rows, key) => {
+    for (const ds of [cmd.dates, cmd.pastDates]) if (ds?.length) { const hit = rows.filter((r) => ds.includes(r[key])); if (hit.length) return hit; }
+    return [];
+  };
+  const events = (types) => db.prepare(`SELECT * FROM events WHERE customer_id=? AND status='confirmed' AND type IN (${types.map(() => '?').join(',')}) ORDER BY id DESC`).all(cid, ...types);
+  // Latest event of these kinds, with the rows saved alongside it.
+  const latestEvents = (rows) => {
+    if (!rows.length) return [];
+    const group = new Set(sameSave(db, 'events', rows[0].id));
+    return rows.filter((r) => group.has(r.id) && r.type === rows[0].type);
+  };
+  const laterRows = (table) => {
+    const first = firstRow(db, table, cid);
+    return db.prepare(`SELECT * FROM ${table} WHERE customer_id=? AND status='confirmed' AND id != ? ORDER BY id DESC`).all(cid, first ?? -1);
+  };
+  const newest = (a, b) => (!a ? 'b' : !b ? 'a' : String(a.created_at) > String(b.created_at) || (a.created_at === b.created_at && a.id > b.id) ? 'a' : 'b');
+
+  switch (cmd.target) {
+    case 'payment': {
+      let rows = db.prepare("SELECT * FROM payments WHERE customer_id=? AND status='confirmed' ORDER BY id DESC").all(cid);
+      if (cmd.amount != null) rows = rows.filter((r) => r.amount === cmd.amount);
+      if (cmd.mode) rows = rows.filter((r) => r.mode === cmd.mode);
+      const hit = anyDate ? onDays(rows, 'date').slice(0, 1) : rows.slice(0, 1);
+      set.payments = hit.map((r) => r.id);
+      break;
+    }
+    case 'extra': case 'not_received': {
+      let rows = events([cmd.target]);
+      if (cmd.qty != null) rows = rows.filter((r) => r.qty === cmd.qty);
+      set.events = (anyDate ? onDays(rows, 'date') : latestEvents(rows)).map((r) => r.id);
+      break;
+    }
+    case 'qty': case 'slot': {
+      const type = cmd.target === 'qty' ? 'temp_qty' : 'slot_change';
+      let rows = events([type]);
+      let sch = laterRows('schedules').filter((r) => r.qty > 0);
+      if (cmd.target === 'qty' && cmd.qty != null) { rows = rows.filter((r) => r.qty === cmd.qty); sch = sch.filter((r) => r.qty === cmd.qty); }
+      if (cmd.target === 'slot') {
+        // A schedule row is a timing change only if the timing differs from the row before it.
+        const all = db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' ORDER BY effective_from, id").all(cid);
+        sch = sch.filter((r) => { const prev = all.filter((x) => x.effective_from < r.effective_from || (x.effective_from === r.effective_from && x.id < r.id)).at(-1); return prev && prev.slot !== r.slot; });
+        if (cmd.slot) { rows = rows.filter((r) => r.slot === cmd.slot); sch = sch.filter((r) => r.slot === cmd.slot); }
+      }
+      if (anyDate) {
+        set.events = onDays(rows, 'date').map((r) => r.id);
+        set.schedules = onDays(sch, 'effective_from').map((r) => r.id);
+      } else if (newest(rows[0], sch[0]) === 'a') set.events = latestEvents(rows).map((r) => r.id);
+      else if (sch[0]) set.schedules = [sch[0].id];
+      break;
+    }
+    case 'rate': {
+      let rows = laterRows('rates');
+      if (cmd.amount != null) rows = rows.filter((r) => r.rate === cmd.amount);
+      set.rates = (anyDate ? onDays(rows, 'effective_from') : rows).slice(0, 1).map((r) => r.id);
+      break;
+    }
+    case 'any': {
+      set.events = onDays(db.prepare("SELECT * FROM events WHERE customer_id=? AND status='confirmed' ORDER BY id DESC").all(cid), 'date').map((r) => r.id);
+      const pays = db.prepare("SELECT * FROM payments WHERE customer_id=? AND status='confirmed' ORDER BY id DESC").all(cid);
+      set.payments = (cmd.pastDates || []).length ? pays.filter((r) => cmd.pastDates.includes(r.date)).map((r) => r.id) : [];
+      break;
+    }
+    default:
+  }
+  return set;
+}
+
+// The latest save that can still be taken back: by this person, or for this customer if one was named.
+function lastSave(db, { actor, customerId }) {
+  const rows = customerId
+    ? db.prepare("SELECT * FROM audit WHERE undone=0 AND customer_id=? AND action != 'undo' ORDER BY id DESC LIMIT 60").all(customerId)
+    : db.prepare("SELECT * FROM audit WHERE undone=0 AND actor IS ? AND action != 'undo' ORDER BY id DESC LIMIT 60").all(actor ?? null);
+  for (const row of rows) {
+    const d = parseDetail(row);
+    const live = { ...emptySet(), ...(d.undo || {}) };
+    const dead = { ...emptySet(), ...(d.restore || {}) };
+    const stillOn = TABLES.some((t) => live[t].some((id) => db.prepare(`SELECT 1 FROM ${t} WHERE id=? AND status='confirmed'`).get(id)))
+      || live.customers.some((id) => db.prepare('SELECT 1 FROM customers WHERE id=? AND active=1').get(id));
+    const stillOff = TABLES.some((t) => dead[t].some((id) => db.prepare(`SELECT 1 FROM ${t} WHERE id=? AND status='voided'`).get(id)));
+    const fieldsLive = d.fields && row.customer_id && Object.entries(d.fields).some(([k, [, now]]) => db.prepare(`SELECT ${k === 'name' ? 'name' : 'phone'} v FROM customers WHERE id=?`).get(row.customer_id)?.v === now);
+    if (stillOn || stillOff || fieldsLive) return { row, detail: d };
+  }
+  return null;
+}
+
+// What taking back a save does, in plain words: records that go, records that come back, a name or phone set back.
+function undoSummary(db, row, d) {
+  const cut = describeSet(db, { ...emptySet(), ...(d.undo || {}) });
+  const back = describeSet(db, { ...emptySet(), ...(d.restore || {}) });
+  const fields = Object.entries(d.fields || {}).map(([k, [before]]) => `${k === 'phone' ? 'phone' : 'naam'} phir se ${before || '(khaali)'}`);
+  const who = row.customer_id ? db.prepare('SELECT name FROM customers WHERE id=?').get(row.customer_id)?.name : null;
+  const parts = [...cut.map((l) => `${l} hatega`), ...back.map((l) => `${l} wapas aayega`), ...fields];
+  return { who, cut, back, fields, sentence: `${who ? `${who}: ` : ''}${parts.join('; ') || d.text || row.action}` };
+}
+
+// The customer's schedule on a day: qty 0 means they have stopped taking milk from that row's date.
+function scheduleOn(db, cid, date) {
+  return db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' AND effective_from<=? ORDER BY effective_from DESC, id DESC LIMIT 1").get(cid, date) || null;
+}
+export function stoppedOn(db, cid, date) {
+  const s = scheduleOn(db, cid, date);
+  return s && s.qty === 0 ? s : null;
+}
+// A stop recorded for a later day: "1 December se band".
+const stopAhead = (db, cid, date) => db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' AND qty=0 AND effective_from>? ORDER BY effective_from LIMIT 1").get(cid, date) || null;
+
 export function readback(cmd) {
   const who = cmd.customer?.name || '—';
   const d = cmd.dates?.length ? fmtDates(cmd.dates) : '';
   switch (cmd.intent) {
-    case 'skip': return `${who}: ${d} ko doodh band (${cmd.dates?.length || 0} din). Bill mein in dinon ka credit milega.`;
+    case 'skip':
+      if (!cmd.dates?.length && cmd.effective_from) return `${who}: ${fmtDate(cmd.effective_from)} se doodh band.`;
+      return `${who}: ${d} ko doodh band (${cmd.dates?.length || 0} din). Bill mein in dinon ka credit milega.`;
     case 'extra': {
       const p = cmd.purpose === 'compensation' ? 'compensation (pichhle chhoote doodh ke badle, alag charge nahi)' : cmd.purpose === 'paid' ? 'paid extra (bill mein judega)' : 'purpose abhi pata nahi';
       return `${who}: ${d} ko ${fmtQty(cmd.qty)} extra ${cmd.delivered ? 'diya gaya' : 'dena hai'} — ${p}.`;
@@ -82,7 +268,9 @@ export function readback(cmd) {
     case 'ongoing_qty': return `${who}: ${fmtDate(cmd.effective_from)} se roz ${fmtQty(cmd.qty)}${less(cmd)} (naya regular). Pichhla hisaab nahi badlega.`;
     case 'resume': return `${who}: ${cmd.dates?.length ? `${fmtDates(cmd.dates)} ka` : `${fmtDate(cmd.from)} se aage ke`} skip hatenge, doodh phir se jayega.`;
     case 'qty_change': return `${who}: ${fmtDate(cmd.effective_from)} se ${fmtQty(cmd.qty)}. Kitne din ke liye?`;
-    case 'slot_change': return `${who}: ${d} ko doodh ${slotHi(cmd.slot)} ko dena hai (sirf in dinon ke liye).`;
+    case 'slot_change':
+      if (!cmd.dates?.length && cmd.effective_from) return `${who}: ${fmtDate(cmd.effective_from)} se doodh ${slotHi(cmd.slot)} ko.`;
+      return `${who}: ${d} ko doodh ${slotHi(cmd.slot)} ko dena hai (sirf in dinon ke liye).`;
     case 'ongoing_slot': return `${who}: ${fmtDate(cmd.effective_from)} se roz ${slotHi(cmd.slot)} ko delivery.`;
     case 'rate': return `${cmd.all ? 'Common rate wale sab customers' : who}: ${fmtDate(cmd.effective_from || '')} se rate ${fmtRs(cmd.rate)}/litre. Pehle ki tareekhon par purana rate hi lagega.`;
     case 'not_received': return `${who}: ${d} ka doodh nahi mila — ${cmd.qty ? fmtQty(cmd.qty) : 'us din ki quantity'} ka charge nahi lagega (family approval ke baad).`;
@@ -91,6 +279,13 @@ export function readback(cmd) {
     case 'bill': return `${who} ka ${fmtMonth(cmd.month)} ka bill (parchi) bana rahe hain.`;
     case 'query_pending': return 'Kiska payment baaki hai, dekh rahe hain.';
     case 'query_delivery': return cmd.from ? `${fmtSpan(cmd.from, cmd.to)} ka doodh jod rahe hain.` : `${fmtDate(cmd.date)} ki delivery dekh rahe hain.`;
+    case 'cancel': return `${who}: yeh cancel hoga — ${(cmd.lines || []).join('; ') || '—'}. Record mitega nahi, "cancelled" likha rahega.`;
+    case 'undo_last': return cmd.saveId ? `${cmd.lastBy ? `${cmd.lastBy} ki ` : ''}aakhri entry wapas hogi. ${cmd.lastText}.` : 'Aakhri entry dekh rahe hain.';
+    case 'stop': return `${who}: ${fmtDate(cmd.from)} se doodh band, jab tak phir shuru na karein.${cmd.leaving ? ' Grahak list mein "band" dikhega, hisaab aur purana record rahega.' : ''}`;
+    case 'restart': return `${who}: ${fmtDate(cmd.from)} se phir roz ${fmtQty(cmd.qty)} ${cmd.slot ? slotHi(cmd.slot) : ''}. Band wale dinon ka paisa nahi lagega.`;
+    case 'update_customer': return cmd.field === 'phone' ? `${who} ka phone number ${cmd.phone || '—'} likh dein?${cmd.oldValue ? ` (Pehle ${cmd.oldValue} tha.)` : ''}` : `${who} ka naam badal kar ${cmd.name || '—'} kar dein?`;
+    case 'fix_payment': return `${who}: ${(cmd.lines || []).join('; ') || 'payment'} — ${cmd.amount != null ? `${fmtRs(cmd.amount)} ` : ''}${cmd.mode ? `${cmd.mode === 'upi' ? 'UPI' : 'cash'} ` : ''}kar dein. Purana record "cancelled" likha rahega.`;
+    case 'query_customer': return cmd.answer || `${who} ki jaankari dekh rahe hain.`;
     default: return 'Samajh nahi aaya. Customer ka naam, tareekh aur kya karna hai — dobara boliye.';
   }
 }
@@ -138,6 +333,13 @@ function checks(db, cmd, today) {
   if (cmd.intent === 'rate' && cmd.effective_from && cmd.effective_from < today) {
     warnings.push('Yeh rate pichhli tareekh se lag raha hai — us din ke baad ke bill badal jayenge.');
   }
+  if (cmd.intent === 'stop') {
+    const { closing } = computeLedger(ctx, today);
+    if (closing > 0.5) warnings.push(`${cmd.customer.name} ka ${fmtRs(closing)} abhi baaki hai. Wo bill mein rahega, payment aate rahenge.`);
+    const n = setSize(stopPlan(db, cmd));
+    if (n) warnings.push(`${fmtDate(cmd.from)} se aage ki ${ordinal(n)} (extra, skip, badlav) bhi cancel ${n === 1 ? 'hogi' : 'hongi'}.`);
+  }
+  if (cmd.intent === 'cancel' && cmd.target === 'payment' && setSize(cmd.targets)) warnings.push('Yeh rakam bill mein phir se baaki dikhegi.');
   if (cmd.intent === 'not_received') {
     for (const d of cmd.dates) {
       const p = dayPlan(ctx, d);
@@ -147,20 +349,46 @@ function checks(db, cmd, today) {
   return { warnings, conflicts };
 }
 
-export function preview(db, cmd, customers, today) {
-  cmd = resolve(db, cmd, today);
+export function preview(db, cmd, customers, today, opts = {}) {
+  cmd = resolve(db, cmd, today, opts);
   const qs = questions(cmd, customers, today);
   const ready = cmd.intent !== 'unknown' && cmd.missing.length === 0;
+  // Nothing to change: say so, and there is nothing to confirm.
+  const info = (say) => ({ command: cmd, readback: say, questions: [], ready: false, warnings: [], conflicts: [], readOnly: true });
+  const name = cmd.customer?.name;
   if (ready && cmd.intent === 'resume' && !resumeTargets(db, cmd).length) {
     const when = cmd.dates?.length ? `${fmtDates(cmd.dates)} ka` : `${fmtDate(cmd.from)} se aage ka`;
-    return { command: cmd, readback: `${cmd.customer.name} ka ${when} koi skip record nahi hai. Doodh waise bhi jayega.`, questions: [], ready: false, warnings: [], conflicts: [], readOnly: true };
+    return info(`${name} ka ${when} koi skip record nahi hai. Doodh waise bhi jayega.`);
   }
+  if (ready && (cmd.intent === 'cancel' || cmd.intent === 'fix_payment') && !setSize(cmd.targets)) return info(notFound(cmd));
+  if (ready && cmd.intent === 'undo_last' && !cmd.saveId) return info(cmd.customer ? `${name} ki koi entry nahi mili jo wapas li ja sake.` : 'Aapki koi entry nahi mili jo wapas li ja sake. Kiski entry hai, naam ke saath boliye.');
+  if (ready && cmd.intent === 'stop' && cmd.alreadyFrom) return info(`${name} ka doodh ${fmtDate(cmd.alreadyFrom)} se pehle se band hai. Phir shuru karne ke liye "${name.split(' ')[0]} ko wapas jodo" boliye.`);
+  if (ready && cmd.intent === 'restart' && !cmd.stopFrom) return info(`${name} ka doodh band nahi hai, roz jaata hai.`);
+  if (ready && cmd.intent === 'update_customer' && cmd.oldValue != null && cmd.oldValue === (cmd.field === 'phone' ? cmd.phone : cmd.name)) return info(`${name} ka ${cmd.field === 'phone' ? 'phone number' : 'naam'} pehle se yahi hai.`);
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
-  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: ['bill', 'query_pending', 'query_delivery'].includes(cmd.intent) };
+  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: ['bill', 'query_pending', 'query_delivery', 'query_customer'].includes(cmd.intent) };
+}
+
+function notFound(cmd) {
+  const n = cmd.customer?.name || '';
+  const days = cmd.dates?.length ? `${fmtDates(cmd.dates)} ka ` : '';
+  switch (cmd.intent === 'fix_payment' ? 'payment' : cmd.target) {
+    case 'payment': {
+      const amt = cmd.intent === 'fix_payment' ? cmd.fromAmount : cmd.amount;
+      const mode = cmd.intent === 'fix_payment' ? cmd.fromMode : cmd.mode;
+      return `${n} ka ${cmd.pastDates?.length ? `${fmtDates(cmd.pastDates)} ka ` : ''}${amt != null ? `${fmtRs(amt)} ka ` : ''}${mode ? `${mode === 'upi' ? 'UPI' : 'cash'} ` : ''}koi payment record nahi mila.`;
+    }
+    case 'extra': return `${n} ka ${days}koi extra doodh record nahi hai${cmd.qty ? ` (${fmtQty(cmd.qty)})` : ''}.`;
+    case 'not_received': return `${n} ka ${days}koi "doodh nahi mila" record nahi hai.`;
+    case 'qty': return `${n} ki ${days}koi badli hui quantity nahi mili${cmd.qty ? ` (${fmtQty(cmd.qty)})` : ''}. Regular quantity waise hi hai.`;
+    case 'slot': return `${n} ka ${days}koi badla hua samay nahi mila${cmd.slot ? ` (${slotHi(cmd.slot)})` : ''}.`;
+    case 'rate': return `${n} ka koi naya rate nahi mila${cmd.amount ? ` (${fmtRs(cmd.amount)})` : ''}. Shuru ka rate cancel nahi hota, naya rate boliye.`;
+    default: return `${n} ki ${days}koi entry nahi mili.`;
+  }
 }
 
 // Work out what the server knows and the sentence did not say, before the read-back.
-function resolve(db, cmd, today) {
+function resolve(db, cmd, today, { actor } = {}) {
   // "aadha litre kam": the customer's usual quantity on that day, less the amount said.
   if (cmd.qtyDelta && cmd.qty == null && cmd.customer?.id) {
     const ctx = loadCustomerContext(db, cmd.customer.id);
@@ -168,7 +396,86 @@ function resolve(db, cmd, today) {
     const q = base != null ? round3(base + cmd.qtyDelta) : 0;
     if (q > 0) return { ...cmd, qty: q, baseQty: base, missing: cmd.missing.filter((m) => m !== 'qty') };
   }
-  return cmd;
+  const cid = cmd.customer?.id;
+  if (cmd.intent === 'undo_last') {
+    // A name narrows it to that customer's last entry; otherwise it is the speaker's own last save.
+    const last = lastSave(db, { actor, customerId: cid });
+    if (!last) return { ...cmd, saveId: null, lines: [] };
+    const u = undoSummary(db, last.row, last.detail);
+    return { ...cmd, saveId: last.row.id, lastBy: last.row.actor, lastText: u.sentence, lines: [...u.cut.map((l) => `${l} (hatega)`), ...u.back.map((l) => `${l} (wapas aayega)`), ...u.fields] };
+  }
+  if (!cid || cmd.missing.includes('customer')) return cmd;
+  switch (cmd.intent) {
+    case 'cancel': {
+      const set = cancelTargets(db, cmd);
+      return { ...cmd, targets: set, lines: describeSet(db, set) };
+    }
+    case 'fix_payment': {
+      let rows = db.prepare("SELECT * FROM payments WHERE customer_id=? AND status='confirmed' ORDER BY id DESC").all(cid);
+      if (cmd.fromAmount != null) rows = rows.filter((r) => r.amount === cmd.fromAmount);
+      if (cmd.fromMode) rows = rows.filter((r) => r.mode === cmd.fromMode);
+      if (cmd.pastDates?.length && rows.some((r) => cmd.pastDates.includes(r.date))) rows = rows.filter((r) => cmd.pastDates.includes(r.date));
+      const old = rows[0];
+      // "300 nahi 350 diye" with no ₹300 saved: it is simply a new payment of ₹350.
+      if (!old && cmd.fromAmount != null && cmd.amount != null) {
+        const pay = { ...cmd, intent: 'payment', date: cmd.pastDates?.[0] || today, mode: null, missing: ['mode'] };
+        delete pay.fromAmount; delete pay.fromMode; delete pay.pastDates;
+        return pay;
+      }
+      if (!old) return { ...cmd, targets: emptySet(), lines: [] };
+      return { ...cmd, targets: { ...emptySet(), payments: [old.id] }, lines: [payLine(old)], oldAmount: old.amount, oldMode: old.mode, missing: cmd.amount == null && !cmd.mode ? [...cmd.missing.filter((m) => m !== 'amount'), 'amount'] : cmd.missing };
+    }
+    case 'resume': {
+      // "Phir se shuru karo" for a customer who had stopped altogether: their milk restarts.
+      const from = cmd.from || cmd.dates?.[0] || today;
+      if (resumeTargets(db, cmd).length || !(stoppedOn(db, cid, from) || stopAhead(db, cid, from))) return cmd;
+      return resolve(db, { ...cmd, intent: 'restart', from, dates: undefined }, today, { actor });
+    }
+    case 'restart': {
+      const plan = restartPlan(db, cmd);
+      if (!plan) return { ...cmd, stopFrom: null };
+      const out = { ...cmd, stopFrom: plan.stop.effective_from, qty: plan.qty, slot: plan.slot };
+      if (plan.qty == null && !out.missing.includes('qty')) out.missing = [...out.missing, 'qty'];
+      return out;
+    }
+    case 'stop': {
+      const already = stoppedOn(db, cid, cmd.from);
+      return { ...cmd, alreadyFrom: already ? already.effective_from : null };
+    }
+    case 'update_customer': {
+      const row = db.prepare('SELECT name, phone FROM customers WHERE id=?').get(cid);
+      return { ...cmd, oldValue: row ? (cmd.field === 'phone' ? row.phone : row.name) : null };
+    }
+    case 'query_customer': {
+      const c = customerSummary(db, cid, today);
+      const money = c.balance > 0.5 ? `${fmtRs(c.balance)} baaki hai` : c.balance < -0.5 ? `${fmtRs(-c.balance)} advance jama hai` : 'hisaab clear hai';
+      const milk = c.stoppedFrom ? `${fmtDate(c.stoppedFrom)} se doodh band hai` : `roz ${fmtQty(c.qty)} ${slotHi(c.slot)}, rate ${fmtRs(c.rate)}/litre`;
+      return { ...cmd, answer: `${c.name}: phone ${c.phone || 'likha nahi hai'}. ${milk[0].toUpperCase()}${milk.slice(1)}. ${money[0].toUpperCase()}${money.slice(1)}.` };
+    }
+    default:
+      return cmd;
+  }
+}
+
+// Coming back after a stop: the quantity and timing they had before it, unless a new one was said.
+function restartPlan(db, cmd) {
+  const cid = cmd.customer.id;
+  const stop = stoppedOn(db, cid, cmd.from) || stopAhead(db, cid, cmd.from);
+  if (!stop) return null;
+  const before = db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' AND qty>0 AND (effective_from<? OR (effective_from=? AND id<?)) ORDER BY effective_from DESC, id DESC LIMIT 1")
+    .get(cid, stop.effective_from, stop.effective_from, stop.id);
+  return { stop, qty: cmd.qty ?? before?.qty ?? null, slot: before?.slot ?? stop.slot, cancelStop: stop.effective_from >= cmd.from };
+}
+
+// What a stop also cancels: entries already made for the days after it.
+function stopPlan(db, cmd) {
+  const cid = cmd.customer.id;
+  const first = firstRow(db, 'schedules', cid);
+  return {
+    ...emptySet(),
+    events: db.prepare("SELECT id FROM events WHERE customer_id=? AND status='confirmed' AND date>=? AND type != 'not_received'").all(cid, cmd.from).map((r) => r.id),
+    schedules: db.prepare("SELECT id FROM schedules WHERE customer_id=? AND status='confirmed' AND effective_from>=? AND id != ?").all(cid, cmd.from, first ?? -1).map((r) => r.id),
+  };
 }
 
 /* ---------------- Commit ---------------- */
@@ -176,14 +483,28 @@ function resolve(db, cmd, today) {
 /* ---------------- Validation ---------------- */
 
 export const isRealDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && toISO(parseISO(s)) === s;
-const SAVEABLE = new Set(['skip', 'extra', 'temp_qty', 'ongoing_qty', 'slot_change', 'ongoing_slot', 'rate', 'not_received', 'payment', 'add_customer', 'resume']);
+const SAVEABLE = new Set(['skip', 'extra', 'temp_qty', 'ongoing_qty', 'slot_change', 'ongoing_slot', 'rate', 'not_received', 'payment', 'add_customer', 'resume',
+  'cancel', 'undo_last', 'fix_payment', 'stop', 'restart', 'update_customer']);
 const PER_DAY = new Set(['skip', 'extra', 'temp_qty', 'slot_change', 'not_received']);
+// Saves that change earlier records: the family log says what was done, in the past tense.
+const EDITS = new Set(['cancel', 'fix_payment', 'stop', 'restart', 'update_customer']);
 
 // The browser sends the command back to be saved, so every field is checked again here: the ledger
 // only ever holds real customers, real dates and sensible amounts. Returns a message, or null if fine.
-export function validate(db, cmd, today) {
+export function validate(db, cmd, today, actor = null) {
   if (!cmd || typeof cmd !== 'object' || Array.isArray(cmd)) return 'Command nahi mila.';
   if (!SAVEABLE.has(cmd.intent)) return 'Is command ko save nahi kar sakte.';
+  if (cmd.intent === 'undo_last') {
+    const id = Number(cmd.saveId);
+    const row = Number.isInteger(id) ? db.prepare('SELECT * FROM audit WHERE id=?').get(id) : null;
+    if (!row) return 'Wapas lene ke liye koi entry nahi mili.';
+    if (row.undone) return 'Yeh entry pehle hi wapas li ja chuki hai.';
+    if (row.action === 'undo') return 'Yeh entry wapas nahi li ja sakti.';
+    const cid = Number(cmd.customer?.id);
+    if (row.actor !== actor && !(Number.isInteger(cid) && row.customer_id === cid)) return 'Yeh entry kisi aur ki hai. Grahak ka naam lekar boliye.';
+    cmd.saveId = id;
+    return null;
+  }
   const near = (d) => isRealDate(d) && d >= addDays(today, -400) && d <= addDays(today, 400);
   const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
   const slotOk = (v) => v === 'morning' || v === 'evening';
@@ -200,7 +521,19 @@ export function validate(db, cmd, today) {
     if (cmd.dates.length > 62) return 'Ek baar mein 62 din se zyada nahi. Lambe samay ke liye "ab se roz" boliye.';
     if (!cmd.dates.every(near)) return 'Tareekh sahi nahi hai.';
     cmd.dates = [...new Set(cmd.dates)].sort();
+    // A customer who has stopped gets no milk: changes for those days would never be delivered.
+    const off = cmd.intent !== 'not_received' && cmd.dates.map((d) => stoppedOn(db, cmd.customer.id, d)).find(Boolean);
+    if (off) return `${cmd.customer.name} ka doodh ${fmtDate(off.effective_from)} se band hai. Pehle "${cmd.customer.name.split(' ')[0]} ko wapas jodo" boliye.`;
   }
+  // Record IDs read back to the family are the ones changed: they must be this customer's, and still in force.
+  const ownIds = (set, tables) => {
+    const out = emptySet();
+    for (const t of tables) {
+      const ids = Array.isArray(set?.[t]) ? set[t].map(Number).filter(Number.isInteger).slice(0, 400) : [];
+      for (const id of ids) if (db.prepare(`SELECT 1 FROM ${t} WHERE id=? AND customer_id=? AND status='confirmed'`).get(id, cmd.customer.id)) out[t].push(id);
+    }
+    return out;
+  };
   switch (cmd.intent) {
     case 'extra':
       if (!num(cmd.qty, 0.05, 100)) return QTY;
@@ -219,6 +552,7 @@ export function validate(db, cmd, today) {
     case 'ongoing_slot':
       if (!slotOk(cmd.slot)) return 'Subah ya shaam?';
       if (!near(cmd.effective_from)) return 'Kab se, yeh tareekh sahi nahi hai.';
+      if (stoppedOn(db, cmd.customer.id, cmd.effective_from)) return `${cmd.customer.name} ka doodh band hai. Pehle "${cmd.customer.name.split(' ')[0]} ko wapas jodo" boliye.`;
       break;
     case 'not_received':
       if (cmd.qty != null && !num(cmd.qty, 0.05, 100)) return QTY;
@@ -237,6 +571,43 @@ export function validate(db, cmd, today) {
     case 'resume':
       if (cmd.dates != null && (!Array.isArray(cmd.dates) || cmd.dates.length > 62 || !cmd.dates.every(near))) return 'Tareekh sahi nahi hai.';
       if (!cmd.dates?.length && !near(cmd.from)) return 'Kab se, yeh tareekh sahi nahi hai.';
+      break;
+    case 'cancel':
+      cmd.targets = ownIds(cmd.targets, TABLES);
+      if (!setSize(cmd.targets)) return 'Yeh entry pehle hi cancel ho chuki hai, ya mili nahi.';
+      break;
+    case 'fix_payment': {
+      cmd.targets = ownIds(cmd.targets, ['payments']);
+      if (cmd.targets.payments.length !== 1) return 'Purana payment nahi mila, ya pehle hi cancel ho chuka hai.';
+      const old = db.prepare('SELECT * FROM payments WHERE id=?').get(cmd.targets.payments[0]);
+      if (cmd.amount != null && !num(cmd.amount, 1, 1000000)) return 'Rakam sahi nahi hai (₹1 se ₹10 lakh).';
+      if (cmd.mode != null && cmd.mode !== 'cash' && cmd.mode !== 'upi') return 'Cash ya UPI?';
+      if ((cmd.amount ?? old.amount) === old.amount && (cmd.mode ?? old.mode) === old.mode) return 'Naya payment purane jaisa hi hai, kuch badla nahi.';
+      break;
+    }
+    case 'stop':
+      if (!near(cmd.from)) return 'Kab se band, yeh tareekh sahi nahi hai.';
+      if (stoppedOn(db, cmd.customer.id, cmd.from)) return `${cmd.customer.name} ka doodh pehle se band hai.`;
+      if (cmd.from < db.prepare('SELECT start_date FROM customers WHERE id=?').get(cmd.customer.id).start_date) return 'Grahak us din se pehle juda hi nahi tha.';
+      break;
+    case 'restart': {
+      if (!near(cmd.from)) return 'Kab se, yeh tareekh sahi nahi hai.';
+      const plan = restartPlan(db, cmd);
+      if (!plan) return `${cmd.customer.name} ka doodh band nahi hai.`;
+      if (!num(cmd.qty ?? plan.qty, 0.05, 100)) return QTY;
+      break;
+    }
+    case 'update_customer':
+      if (cmd.field === 'phone') {
+        const phone = String(cmd.phone ?? '').replace(/[\s-]/g, '').replace(/^(\+91|0)/, '');
+        if (!/^\d{10}$/.test(phone)) return 'Phone number 10 ankon ka hona chahiye.';
+        cmd.phone = phone;
+      } else if (cmd.field === 'name') {
+        const name = typeof cmd.name === 'string' ? cmd.name.replace(/\s+/g, ' ').trim() : '';
+        if (!name || name.length > 60) return 'Naya naam sahi nahi hai.';
+        if (db.prepare('SELECT 1 FROM customers WHERE active=1 AND lower(name)=lower(?) AND id != ?').get(name, cmd.customer.id)) return `${name} naam ka grahak pehle se hai. Thoda alag naam boliye.`;
+        cmd.name = name;
+      } else return 'Kya badalna hai, naam ya phone?';
       break;
     case 'add_customer': {
       const name = typeof cmd.name === 'string' ? cmd.name.replace(/\s+/g, ' ').trim() : '';
@@ -259,21 +630,33 @@ export function validate(db, cmd, today) {
 }
 
 export function commit(db, cmd, actor, { force = false, today }) {
-  const invalid = validate(db, cmd, today);
+  const invalid = validate(db, cmd, today, actor);
   if (invalid) return { ok: false, error: invalid, invalid: true };
   if (cmd.missing?.length) return { ok: false, error: 'Kuch details baaki hain.', missing: cmd.missing };
+  if (cmd.intent === 'undo_last') return undoSave(db, actor, cmd.saveId);
   const { conflicts } = checks(db, cmd, today);
   if (conflicts.length && !force) return { ok: false, conflicts };
 
   const insEvent = db.prepare('INSERT INTO events (customer_id, type, date, qty, slot, purpose, note, source_text, recorded_by) VALUES (?,?,?,?,?,?,?,?,?)');
+  const insSchedule = db.prepare('INSERT INTO schedules (customer_id, qty, slot, effective_from, created_by) VALUES (?,?,?,?,?)');
+  const insRate = db.prepare('INSERT INTO rates (customer_id, rate, effective_from, created_by) VALUES (?,?,?,?)');
+  const insPayment = db.prepare('INSERT INTO payments (customer_id, date, amount, mode, reference, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)');
   const cid = cmd.customer?.id;
   // The family log shows what was said and, when Sarvam AI restated it, what it was read as.
   const src = cmd.text ? (cmd.aiText ? `${cmd.text} (Sarvam AI: ${cmd.aiText})` : cmd.text) : null;
   const note = readback(cmd);
-  // IDs of what this save created, so the family can undo a misheard command straight away.
-  const undo = { events: [], payments: [] };
-  const addEvent = (type, date, qty, slot, purpose) => {
-    undo.events.push(Number(insEvent.run(cid, type, date, qty, slot, purpose, note, src, actor).lastInsertRowid));
+  // What this save created (an undo cancels them) and what it cancelled (an undo brings them back).
+  const made = emptySet();
+  const voided = emptySet();
+  let fields = null;
+  let message = 'Save ho gaya. Dono phone par dikhega.';
+  let logCustomer = cid ?? null;
+  let extra = {};
+  const id = (r) => Number(r.lastInsertRowid);
+  const addEvent = (type, date, qty, slot, purpose) => made.events.push(id(insEvent.run(cid, type, date, qty, slot, purpose, note, src, actor)));
+  const addSchedule = (cust, qty, slot, from) => made.schedules.push(id(insSchedule.run(cust, qty, slot, from, actor)));
+  const voidRow = (table, rowId) => {
+    if (db.prepare(`UPDATE ${table} SET status='voided', voided_by=?, voided_at=datetime('now') WHERE id=? AND status='confirmed'`).run(actor, rowId).changes) voided[table].push(rowId);
   };
 
   return tx(db, () => {
@@ -295,46 +678,123 @@ export function commit(db, cmd, actor, { force = false, today }) {
         break;
       case 'ongoing_qty':
       case 'ongoing_slot': {
-        const cur = db.prepare('SELECT * FROM schedules WHERE customer_id=? AND effective_from<=? ORDER BY effective_from DESC, id DESC LIMIT 1').get(cid, cmd.effective_from)
-          || db.prepare('SELECT * FROM schedules WHERE customer_id=? ORDER BY effective_from, id LIMIT 1').get(cid);
-        db.prepare('INSERT INTO schedules (customer_id, qty, slot, effective_from, created_by) VALUES (?,?,?,?,?)')
-          .run(cid, cmd.intent === 'ongoing_qty' ? cmd.qty : cur.qty, cmd.intent === 'ongoing_slot' ? cmd.slot : (cmd.slot || cur.slot), cmd.effective_from, actor);
+        const cur = scheduleOn(db, cid, cmd.effective_from)
+          || db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' ORDER BY effective_from, id LIMIT 1").get(cid);
+        addSchedule(cid, cmd.intent === 'ongoing_qty' ? cmd.qty : cur.qty, cmd.intent === 'ongoing_slot' ? cmd.slot : (cmd.slot || cur.slot), cmd.effective_from);
         break;
       }
       case 'rate': {
         const targets = cmd.all ? commonRateCustomers(db, cmd.effective_from) : [cid];
-        const ins = db.prepare('INSERT INTO rates (customer_id, rate, effective_from, created_by) VALUES (?,?,?,?)');
-        for (const t of targets) ins.run(t, cmd.rate, cmd.effective_from, actor);
-        audit(db, actor, 'rate', cmd.all ? null : cid, { text: note, customers: targets.length });
-        return { ok: true, message: cmd.all ? `${targets.length} customers ka rate update hua.` : 'Rate save ho gaya.' };
+        for (const t of targets) made.rates.push(id(insRate.run(t, cmd.rate, cmd.effective_from, actor)));
+        message = cmd.all ? `${targets.length} customers ka rate update hua.` : 'Rate save ho gaya.';
+        logCustomer = cmd.all ? null : cid;
+        break;
       }
       case 'payment':
-        undo.payments.push(Number(db.prepare('INSERT INTO payments (customer_id, date, amount, mode, reference, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)')
-          .run(cid, cmd.date, cmd.amount, cmd.mode, cmd.reference || null, src, actor).lastInsertRowid));
+        made.payments.push(id(insPayment.run(cid, cmd.date, cmd.amount, cmd.mode, cmd.reference || null, src, actor)));
         break;
       case 'resume': {
         const rows = resumeTargets(db, cmd);
         if (!rows.length) return { ok: false, error: 'Koi skip nahi mila, doodh waise bhi jayega.' };
-        const voidIt = db.prepare("UPDATE events SET status='voided', voided_by=?, voided_at=datetime('now') WHERE id=?");
-        for (const r of rows) voidIt.run(actor, r.id);
-        audit(db, actor, 'resume', cid, { text: note, source: src });
-        return { ok: true, message: `${cmd.customer.name}: ${fmtDates(rows.map((r) => r.date))} ka skip hata diya. Doodh jayega.` };
+        for (const r of rows) voidRow('events', r.id);
+        message = `${cmd.customer.name}: ${fmtDates(rows.map((r) => r.date))} ka skip hata diya. Doodh jayega.`;
+        break;
       }
       case 'add_customer': {
-        const r = db.prepare('INSERT INTO customers (name, phone, start_date, created_by) VALUES (?,?,?,?)').run(cmd.name, cmd.phone || null, cmd.start_date, actor);
-        const id = Number(r.lastInsertRowid);
-        db.prepare('INSERT INTO schedules (customer_id, qty, slot, effective_from, created_by) VALUES (?,?,?,?,?)').run(id, cmd.qty, cmd.slot, cmd.start_date, actor);
-        db.prepare('INSERT INTO rates (customer_id, rate, effective_from, created_by) VALUES (?,?,?,?)').run(id, cmd.rate, cmd.start_date, actor);
-        audit(db, actor, 'add_customer', id, { text: note, source: src });
-        return { ok: true, message: `${cmd.name} add ho gaye.`, customerId: id };
+        const cust = id(db.prepare('INSERT INTO customers (name, phone, start_date, created_by) VALUES (?,?,?,?)').run(cmd.name, cmd.phone || null, cmd.start_date, actor));
+        made.customers.push(cust);
+        addSchedule(cust, cmd.qty, cmd.slot, cmd.start_date);
+        made.rates.push(id(insRate.run(cust, cmd.rate, cmd.start_date, actor)));
+        logCustomer = cust;
+        message = `${cmd.name} add ho gaye.`;
+        extra = { customerId: cust };
+        break;
+      }
+      case 'cancel': {
+        const lines = describeSet(db, cmd.targets);
+        for (const t of TABLES) for (const rowId of cmd.targets[t] || []) voidRow(t, rowId);
+        if (!setSize(voided)) return { ok: false, error: 'Yeh entry pehle hi cancel ho chuki hai.' };
+        message = `${cmd.customer.name}: cancel kiya — ${lines.join('; ')}.`;
+        break;
+      }
+      case 'fix_payment': {
+        const old = db.prepare('SELECT * FROM payments WHERE id=?').get(cmd.targets.payments[0]);
+        voidRow('payments', old.id);
+        const amount = cmd.amount ?? old.amount;
+        const mode = cmd.mode ?? old.mode;
+        made.payments.push(id(insPayment.run(cid, old.date, amount, mode, old.reference, src, actor)));
+        message = `${cmd.customer.name} ka ${fmtDate(old.date)} ka payment ab ${fmtRs(amount)} ${mode === 'upi' ? 'UPI' : 'cash'} hai.`;
+        break;
+      }
+      case 'stop': {
+        const plan = stopPlan(db, cmd);
+        for (const t of TABLES) for (const rowId of plan[t] || []) voidRow(t, rowId);
+        const cur = scheduleOn(db, cid, cmd.from) || db.prepare("SELECT * FROM schedules WHERE customer_id=? AND status='confirmed' ORDER BY effective_from, id LIMIT 1").get(cid);
+        addSchedule(cid, 0, cur?.slot || 'morning', cmd.from);
+        message = `${cmd.customer.name}: ${fmtDate(cmd.from)} se doodh band.`;
+        break;
+      }
+      case 'restart': {
+        const plan = restartPlan(db, cmd);
+        const qty = cmd.qty ?? plan.qty;
+        // A stop that has not begun yet is simply cancelled; an earlier one ends on the day said.
+        if (plan.cancelStop) {
+          voidRow('schedules', plan.stop.id);
+          const prev = scheduleOn(db, cid, plan.stop.effective_from);
+          if (prev && (prev.qty !== qty)) addSchedule(cid, qty, plan.slot, cmd.from);
+        } else addSchedule(cid, qty, plan.slot, cmd.from);
+        message = `${cmd.customer.name}: ${fmtDate(cmd.from)} se phir roz ${fmtQty(qty)} ${slotHi(plan.slot)}.`;
+        break;
+      }
+      case 'update_customer': {
+        const col = cmd.field === 'phone' ? 'phone' : 'name';
+        const before = db.prepare(`SELECT ${col} v FROM customers WHERE id=?`).get(cid).v;
+        const after = col === 'phone' ? cmd.phone : cmd.name;
+        db.prepare(`UPDATE customers SET ${col}=? WHERE id=?`).run(after, cid);
+        fields = { [col]: [before, after] };
+        message = col === 'phone' ? `${cmd.customer.name} ka phone number ${after} ho gaya.` : `Naam badal gaya: ${before} ab ${after}.`;
+        break;
       }
       default:
         return { ok: false, error: 'Is command ko save nahi kar sakte.' };
     }
-    audit(db, actor, cmd.intent, cid, { text: note, source: src, forced: force && conflicts.length > 0 });
-    return { ok: true, message: 'Save ho gaya. Dono phone par dikhega.', undo };
+    const saveId = audit(db, actor, cmd.intent, logCustomer, {
+      text: EDITS.has(cmd.intent) ? message : note, source: src, forced: force && conflicts.length > 0 || undefined,
+      undo: setSize(made) ? made : undefined, restore: setSize(voided) ? voided : undefined, fields: fields || undefined,
+      ...(cmd.intent === 'rate' && cmd.all ? { customers: made.rates.length } : {}),
+    });
+    // The id of this save, so a misheard command can be taken back in one tap ("Wapas lo").
+    return { ok: true, message, undo: { audit: saveId, events: made.events, payments: made.payments }, ...extra };
   });
 }
+
+// Take back one save: what it created is cancelled, what it cancelled comes back, a renamed customer gets the old name.
+function undoInner(db, actor, saveId) {
+  const row = db.prepare('SELECT * FROM audit WHERE id=?').get(saveId);
+  if (!row || row.undone || row.action === 'undo') return { ok: false, error: 'Yeh entry pehle hi wapas li ja chuki hai.', count: 0 };
+  const d = parseDetail(row);
+  const said = undoSummary(db, row, d).sentence;
+  const live = { ...emptySet(), ...(d.undo || {}) };
+  const dead = { ...emptySet(), ...(d.restore || {}) };
+  let count = 0;
+  for (const t of TABLES) {
+    for (const rowId of live[t]) count += db.prepare(`UPDATE ${t} SET status='voided', voided_by=?, voided_at=datetime('now') WHERE id=? AND status='confirmed'`).run(actor, rowId).changes;
+    for (const rowId of dead[t]) count += db.prepare(`UPDATE ${t} SET status='confirmed', voided_by=NULL, voided_at=NULL WHERE id=? AND status='voided'`).run(rowId).changes;
+  }
+  for (const c of live.customers) count += db.prepare('UPDATE customers SET active=0 WHERE id=? AND active=1').run(c).changes;
+  if (d.fields && row.customer_id) {
+    for (const [k, [before, after]] of Object.entries(d.fields)) {
+      if (k === 'name' || k === 'phone') count += db.prepare(`UPDATE customers SET ${k}=? WHERE id=? AND ${k} IS ?`).run(before, row.customer_id, after).changes;
+    }
+  }
+  db.prepare('UPDATE audit SET undone=1 WHERE id=?').run(saveId);
+  if (!count) return { ok: false, error: 'Is entry mein wapas lene ko kuch nahi bacha.', count: 0 };
+  // The log and the spoken reply say what happened: "hataya", "wapas aaya".
+  const done = said.replace(/ hatega/g, ' hataya').replace(/ wapas aayega/g, ' wapas aaya');
+  audit(db, actor, 'undo', row.customer_id, { text: `Wapas liya: ${done}.`, of: saveId });
+  return { ok: true, count, message: `Wapas le liya: ${done}.` };
+}
+export const undoSave = (db, actor, saveId) => tx(db, () => undoInner(db, actor, saveId));
 
 // Customers on the most common current rate ("sabka rate" = the common rate, not the discounted ones).
 function commonRateCustomers(db, date) {
@@ -358,15 +818,20 @@ export function customerSummary(db, id, today) {
   const p = dayPlan(ctx, today) || dayPlan(ctx, ctx.customer.start_date);
   const sched = ctx.schedules.filter((s) => s.effective_from <= today).at(-1) || ctx.schedules[0];
   const upcoming = [
-    ...ctx.schedules.filter((s) => s.effective_from > today).map((s) => ({ kind: 'schedule', date: s.effective_from, text: `${fmtQty(s.qty)} ${slotHi(s.slot)}` })),
+    ...ctx.schedules.filter((s) => s.effective_from > today).map((s) => ({ kind: 'schedule', date: s.effective_from, text: s.qty > 0 ? `${fmtQty(s.qty)} ${slotHi(s.slot)}` : 'Doodh band' })),
     ...ctx.rates.filter((r) => r.effective_from > today).map((r) => ({ kind: 'rate', date: r.effective_from, text: `Rate ${fmtRs(r.rate)}/L` })),
   ];
   const { months, closing } = computeLedger(ctx, today);
   const cur = months.at(-1);
   const prevClosing = months.length > 1 ? months.at(-2).closing : 0;
+  // Stopped: today's schedule is "no milk". The quantity shown is the one they had before.
+  const stopped = sched && sched.qty === 0 ? sched : null;
+  const lastQty = stopped ? ctx.schedules.filter((s) => s.qty > 0 && s.effective_from <= stopped.effective_from).at(-1) : null;
   return {
     ...ctx.customer,
-    qty: sched?.qty ?? null,
+    stoppedFrom: stopped?.effective_from ?? null,
+    stopsOn: ctx.schedules.find((s) => s.qty === 0 && s.effective_from > today)?.effective_from ?? null,
+    qty: stopped ? (lastQty?.qty ?? null) : sched?.qty ?? null,
     slot: sched?.slot ?? null,
     rate: rateOn(ctx, today) ?? ctx.rates[0]?.rate ?? null,
     today: p,

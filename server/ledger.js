@@ -13,8 +13,8 @@ const litres = (n) => Math.round(n * 1000) / 1000;
 export function loadCustomerContext(db, customerId) {
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
   if (!customer) return null;
-  const schedules = db.prepare('SELECT * FROM schedules WHERE customer_id = ? ORDER BY effective_from, id').all(customerId);
-  const rates = db.prepare('SELECT * FROM rates WHERE customer_id = ? ORDER BY effective_from, id').all(customerId);
+  const schedules = db.prepare("SELECT * FROM schedules WHERE customer_id = ? AND status = 'confirmed' ORDER BY effective_from, id").all(customerId);
+  const rates = db.prepare("SELECT * FROM rates WHERE customer_id = ? AND status = 'confirmed' ORDER BY effective_from, id").all(customerId);
   const events = db.prepare("SELECT * FROM events WHERE customer_id = ? AND status = 'confirmed' ORDER BY date, id").all(customerId);
   const payments = db.prepare("SELECT * FROM payments WHERE customer_id = ? AND status = 'confirmed' ORDER BY date, id").all(customerId);
   return buildContext({ customer, schedules, rates, events, payments });

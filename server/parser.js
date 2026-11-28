@@ -153,7 +153,7 @@ const P = {
   ongoing: phrases(['hamesha', 'humesha', 'roz', 'rozana', 'daily', 'permanent', 'ab se', 'aage se', 'regular', 'har din', 'har roz', 'is mahine se', 'aaj se hamesha']),
   qtyChangeVerb: phrases(['kar do', 'kardo', 'kar dena', 'kar diya', 'karna', 'dena', 'do', 'bhejna', 'chahiye', 'set']),
   // Questions about the delivery list need a question word, so "Ramesh ki delivery shaam ko kar do" stays a change.
-  ask: phrases(['kisne', 'kisane', 'kitna', 'kitana', 'kitne', 'kitane', 'kitni', 'kitani', 'kiske', 'kisake', 'kis kis', 'kisko', 'kisako', 'kise', 'kinke', 'kinake', 'kaun', 'kon', 'batao', 'bataao', 'bataiye', 'bata do', 'dikhao', 'dikhaao', 'dikhaiye', 'sunao', 'sunaao', 'list', 'how much', 'how many', 'who']),
+  ask: phrases(['kisne', 'kisane', 'kitna', 'kitana', 'kitne', 'kitane', 'kitni', 'kitani', 'kiske', 'kisake', 'kis kis', 'kisko', 'kisako', 'kise', 'kinke', 'kinake', 'kaun', 'kon', 'batao', 'bataao', 'bataiye', 'bata do', 'dikhao', 'dikhaao', 'dikhaiye', 'sunao', 'sunaao', 'list', 'how much', 'how many', 'who is', 'who are', 'who all']),
   milkWord: phrases(['doodh', 'dudh', 'milk', 'litre', 'liter', 'litar', 'ghar', 'jaana', 'jana', 'jayega', 'jaayega', 'jaega', 'jaenge', 'delivery', 'list', 'deliveri', 'dilivari', 'dilivery', 'route', 'bhejna', 'kamai', 'kamaai', 'kamaee', 'income', 'earning', 'becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'sold', 'sale']),
   allCustomers: phrases(['sabka', 'sab ka', 'sabhi', 'sab customer', 'sab customers', 'sabhi customers', 'sab grahak', 'sabhi grahak', 'saare grahak',
     'saare customers', 'sare customers', 'sab ke', 'sabke', 'all', 'everyone', 'common']),
@@ -162,7 +162,32 @@ const P = {
     'band khatam', 'phir se shuru', 'fir se shuru', 'dobara shuru', 'wapas shuru', 'vapas shuru', 'shuru karo', 'shuru kar do', 'shuru kardo',
     'chalu karo', 'chalu kar do', 'resume', 'restart', 'start again', 'wapas aa gaye', 'vapas aa gaye', 'laut aaye', 'laut aaye hain']),
   less: phrases(['kam', 'kum', 'less', 'ghata', 'ghatao', 'ghata do']),
+  // Taking back something already saved: "payment cancel karo", "extra hata do", "abhi wala wapas lo".
+  // Devanagari "कैंसल / कैंसिल" comes back as "kainsal / kainsil".
+  undo: phrases(['cancel', 'kainsal', 'kainsil', 'kensal', 'kensil', 'cancil', 'hata', 'hatao', 'hata do', 'hata dena', 'hatana', 'hataiye', 'mita', 'mitao', 'mita do', 'delete', 'remove', 'radd',
+    'nikal do', 'nikalo', 'wapas lo', 'wapas le lo', 'vapas lo', 'vapas le lo', 'wapas karo', 'vapas karo', 'wapas le', 'undo', 'galat', 'galti', 'mistake', 'wrong']),
+  lastOne: phrases(['abhi wala', 'abhi wali', 'abhi jo', 'jo abhi', 'abhi abhi', 'aakhri', 'akhri', 'aakhiri', 'last', 'pichhla', 'pichla', 'pichhli', 'pichli', 'latest', 'recent']),
+  entry: phrases(['entry', 'entri', 'record']),
+  // A customer who stops taking milk until told otherwise: moved away, or "jab tak na bolein".
+  stop: phrases(['list se hata', 'list se hatao', 'list se nikal', 'list se nikalo', 'list se delete', 'customer hata', 'customer hatao', 'grahak hata', 'grahak hatao',
+    'customer delete', 'grahak delete', 'customer band', 'grahak band', 'naam hata', 'naam hatao', 'naam kaat', 'naam kat', 'naam kato', 'khata band', 'account band',
+    'connection band', 'hamesha ke liye band', 'hamesha band', 'doodh lena band', 'lena band kar diya', 'lena band kar diye', 'ab doodh nahi lenge', 'ab doodh nahi lega',
+    'ab doodh nahi legi', 'ab nahi lenge', 'doodh chhod diya', 'doodh chod diya', 'shift ho gaye', 'shift ho gaya', 'shift ho gayi', 'ghar chhod diya', 'ghar badal liya',
+    'jab tak na bolein', 'jab tak na bole', 'jab tak na kahein', 'agle order tak', 'agla order tak']),
+  restart: phrases(['wapas jodo', 'vapas jodo', 'wapas jod do', 'vapas jod do', 'dobara jodo', 'phir se jodo', 'fir se jodo', 'wapas add', 'vapas add', 'dobara add',
+    'list mein wapas', 'list me wapas', 'wapas list', 'phir se doodh lena', 'dobara doodh lena', 'doodh lena shuru', 'lena shuru', 'phir se lenge', 'dobara lenge', 'wapas lenge']),
+  phoneWord: phrases(['phone', 'fone', 'mobile', 'mobail', 'number', 'nambar', 'numbar', 'contact', 'whatsapp']),
+  change: phrases(['badal', 'badlo', 'badle', 'badal do', 'badalke', 'badalkar', 'badal ke', 'badal kar', 'change', 'galat', 'sahi', 'theek', 'thik', 'update',
+    'kar do', 'kardo', 'karo', 'kar dena', 'rakho', 'rakh do', 'likho', 'likh do', 'save']),
 };
+// Stop words for a stop that is not for a few days: "hamesha ke liye doodh mat dena", "ab se doodh band".
+const STOP_ONGOING = phrases(['hamesha', 'humesha', 'permanent', 'ab se', 'aage se']);
+const SKIP_NEG = phrases(['mat dena', 'mat do', 'na dena', 'nahi dena', 'nahin dena', 'nhi dena', 'mat bhejna', 'nahi bhejna', 'nahi chahiye', 'nahin chahiye', 'nhi chahiye']);
+const SKIP_TARGET = phrases(['skip', 'chhutti', 'chutti', 'band', 'naga', 'nagha']);
+const EXTRA_TARGET = phrases(['extra', 'ekstra', 'eksatra', 'zyada wala', 'jyada wala', 'zyada wali', 'jyada wali']);
+const PAY_TARGET = phrases(['payment', 'pement', 'paisa', 'paise', 'rupaye', 'rupae', 'rupees', 'rupiya', 'rs', 'jama', 'cash', 'kaish', 'nakad', 'upi', 'gpay', 'phonepe', 'paytm']);
+const QTY_TARGET = phrases(['quantity', 'matra', 'maatra', 'badlav', 'badlaav', 'change']);
+const MILK_TALK = phrases(['doodh', 'dudh', 'milk', 'delivery']);
 
 const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha'].map(skel));
 
@@ -360,7 +385,9 @@ function explicitDates(sk, today, direction) {
     if (AMBIGUOUS_NUM.has(sk[i]) && month == null && !isDateWord) continue;
     if (UNIT_L.has(next) || UNIT_ML.has(next) || next === 'din' || next === 'days' || next === 'day') continue;
     if (month != null || isDateWord || (isRangeWord && (findRangePartner(sk, i) || next === 'ko'))) {
-      found.push({ index: i, day: n, month, word: next });
+      // "1 December se", "13 tareekh se": the word after the month or "tareekh" says whether a range starts here.
+      const word = MONTH_SKEL.has(next) || isDateWord ? sk[i + 2] : next;
+      found.push({ index: i, day: n, month, word });
     }
   }
   // "13, 14 aur 15 tareekh": a list of bare numbers that ends in a date word / month.
@@ -596,6 +623,182 @@ function applyCorrection(raw, sk, customers, today) {
   return { raw: raw.filter((_, i) => keep[i]), sk: sk.filter((_, i) => keep[i]) };
 }
 
+/* ---------------- Changing what was already saved ---------------- */
+
+// The new name in "Ramesh ka naam badal ke Ramesh Yadav kar do", "naam galat hai, Gopi hai".
+const RENAME_SKIP = new Set(['badal', 'badlo', 'badle', 'badalke', 'badalkar', 'change', 'galat', 'sahi', 'thik', 'theek', 'naya', 'nayi', 'ke', 'kar',
+  'se', 'ko', 'hai', 'he', 'h', 'to', 'toh', 'nahi', 'asli', 'pura', 'poora', 'ab', 'matlab', 'yeh', 'ye', 'is', 'isko', 'usko', 'update', 'spelling'].map(skel));
+function newNameAfter(raw, sk, start, text) {
+  const name = [];
+  for (let i = start + 1; i < raw.length && name.length < 3; i++) {
+    const w = sk[i];
+    if (RENAME_SKIP.has(w) || STOP_FOR_NAME.has(w) || NEW_NAME_SKIP.has(w)) { if (name.length) break; continue; }
+    if (numAt(sk, i) !== null || NEW_NAME_STOP.has(w) || has([w], P.change)) break;
+    name.push(raw[i][0].toUpperCase() + raw[i].slice(1));
+  }
+  if (!name.length) return null;
+  const out = name.join(' ');
+  return /[\u0900-\u097F]/.test(text) ? out.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u') : out;
+}
+
+// Every amount of money in the sentence, in order: "300 nahi 350" gives both.
+function allAmounts(sk, exclude) {
+  const used = [...exclude];
+  const out = [];
+  for (let k = 0; k < 3; k++) {
+    const a = findAmount(sk, { exclude: used });
+    if (!a) break;
+    out.push(a);
+    for (let j = a.index; j < a.index + a.len; j++) used.push(j);
+  }
+  return out.sort((a, b) => a.index - b.index);
+}
+const NOT_WORD = /^(nahi|nahin|nhi|not)$/;
+const WALA = /^(vala|vali|vale)$/;
+// Words that say a saved value was wrong ("galat", "badal do"); "karo" alone is not one, "500 jama karo" is a new payment.
+const FIX_STRONG = phrases(['badal', 'badlo', 'badle', 'badal do', 'badalke', 'badalkar', 'badal ke', 'badal kar', 'change', 'galat', 'sahi', 'theek', 'thik', 'update', 'correct']);
+
+// "Ramesh ka skip hata do", "kal se phir se shuru karo": stops already recorded are taken back.
+function resumeCommand(cmd, sk, today, q) {
+  cmd.intent = 'resume';
+  const d = findDates(sk, today, 'future');
+  if (d.start) cmd.from = d.start;
+  else if (d.dates.length) cmd.dates = d.dates;
+  else cmd.from = today;
+  if (q) cmd.qty = q.qty; // used if the customer had stopped altogether: "phir se 2 litre shuru karo"
+  return cmd;
+}
+
+// Records already saved, changed or taken back by voice: "Ramesh ka 500 wala payment cancel karo",
+// "kal wala extra hata do", "abhi wala wapas lo", "Ramesh ka number 98... kar do", "Ramesh ne doodh lena
+// band kar diya". Nothing is erased: the old record stays, marked cancelled. Returns null if not an edit.
+function editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustomer }) {
+  if (has(sk, P.addCustomer)) return null;
+  const qIdx = q ? Array.from({ length: q.len }, (_, k) => q.index + k) : [];
+  const phone = raw.join('').match(/\d{10}/)?.[0] ?? null;
+  const ni = sk.findIndex((w) => w === 'nam' || w === 'name');
+
+  // Customer details. "Ramesh ka number kya hai?" is a question; with a number it is a change.
+  if (has(sk, P.phoneWord) && !phone && (has(sk, P.ask) || sk.includes('kya'))) {
+    cmd.intent = 'query_customer';
+    needCustomer();
+    return cmd;
+  }
+  if (has(sk, P.phoneWord) && (phone || has(sk, P.change))) {
+    cmd.intent = 'update_customer';
+    cmd.field = 'phone';
+    cmd.phone = phone;
+    needCustomer();
+    if (!phone) cmd.missing.push('phone');
+    return cmd;
+  }
+  if (ni >= 0 && has(sk, P.change)) {
+    // The customer is the name said before "naam"; the words after it are the new name.
+    const before = matchCustomer(sk.slice(0, ni), customers);
+    if (before.customer) { cmd.customer = before.customer; cmd.candidates = []; }
+    cmd.intent = 'update_customer';
+    cmd.field = 'name';
+    cmd.name = newNameAfter(raw, sk, ni, text);
+    needCustomer();
+    if (!cmd.name) cmd.missing.push('name');
+    return cmd;
+  }
+
+  // A customer who stops taking milk, or comes back.
+  if (has(sk, P.stop)) {
+    const d = findDates(sk, today, 'future');
+    cmd.intent = 'stop';
+    cmd.from = d.start || d.dates[0] || today;
+    cmd.leaving = !has(sk, phrases(['jab tak na bolein', 'jab tak na bole', 'jab tak na kahein', 'agle order tak', 'agla order tak']));
+    needCustomer();
+    return cmd;
+  }
+  if (has(sk, P.restart)) {
+    resumeCommand(cmd, sk, today, q);
+    cmd.intent = 'restart';
+    needCustomer();
+    return cmd;
+  }
+
+  const dateIdx = explicitDates(sk, today, 'past').map((e) => e.index);
+  const amounts = allAmounts(sk, [...qIdx, ...dateIdx]);
+  const pay = has(sk, PAY_TARGET);
+  // "Ramesh ne 300 nahi 350 diye": two amounts, the first said wrong, with a verb of paying.
+  const notThis = amounts.length >= 2 && NOT_WORD.test(sk[amounts[0].index + amounts[0].len] || '') && has(sk, phrases(['diye', 'diya', 'de diye', 'de diya', 'mile', 'mila', 'jama', 'bheje', 'bheja']));
+  const modeSaid = (m) => has(sk, m === 'upi' ? P.upi : P.cash);
+  // The mode named first with "nahi" / "se" / "ki jagah" after it is the old one: "cash nahi, UPI tha".
+  const oldMode = ['cash', 'upi'].find((m) => {
+    const i = sk.findIndex((w) => has([w], m === 'upi' ? P.upi : P.cash));
+    return i >= 0 && (NOT_WORD.test(sk[i + 1] || '') || sk[i + 1] === 'se' || /^(ki|ke)$/.test(sk[i + 1] || ''));
+  });
+
+  // Correcting a payment: "Ramesh ka 300 wala payment 350 tha", "Ramesh ne 300 nahi 350 diye", "payment cash nahi UPI tha".
+  const fixWords = has(sk, FIX_STRONG) || sk.some((w) => NOT_WORD.test(w)) || sk.some((w) => WALA.test(w));
+  const modeFix = modeSaid('cash') && modeSaid('upi') && oldMode && (fixWords || has(sk, P.change));
+  if (notThis || (pay && ((fixWords && amounts.length >= 2) || modeFix))) {
+    cmd.intent = 'fix_payment';
+    if (amounts.length >= 2) {
+      const old = amounts.find((a) => NOT_WORD.test(sk[a.index + a.len] || '')) || amounts.find((a) => WALA.test(sk[a.index + a.len] || '')) || amounts[0];
+      cmd.fromAmount = old.amount;
+      cmd.amount = amounts.find((a) => a !== old).amount;
+    } else cmd.amount = null;
+    cmd.mode = modeSaid('cash') && modeSaid('upi') ? (oldMode ? (oldMode === 'cash' ? 'upi' : 'cash') : null) : null;
+    cmd.fromMode = cmd.mode ? oldMode : null;
+    cmd.pastDates = findDates(sk, today, 'past').dates;
+    needCustomer();
+    return cmd;
+  }
+  // "Ramesh ka payment galat hai, 350 tha": one amount, said as the right one.
+  const cancelWords = P.undo.filter((w) => w !== skel('galat') && w !== skel('galti'));
+  if (pay && has(sk, FIX_STRONG) && amounts.length === 1 && !WALA.test(sk[amounts[0].index + amounts[0].len] || '') && !has(sk, cancelWords)) {
+    cmd.intent = 'fix_payment';
+    cmd.amount = amounts[0].amount;
+    cmd.mode = null;
+    cmd.pastDates = findDates(sk, today, 'past').dates;
+    needCustomer();
+    return cmd;
+  }
+
+  // Taking back a saved record.
+  const undoSaid = has(sk, P.undo) || (has(sk, EXTRA_TARGET) && has(sk, SKIP_NEG));
+  if (!undoSaid) return null;
+  if (has(sk, SKIP_TARGET) && !pay && !has(sk, EXTRA_TARGET) && !has(sk, P.rate)) {
+    resumeCommand(cmd, sk, today, null);
+    needCustomer();
+    return cmd;
+  }
+  let target = null;
+  if (has(sk, EXTRA_TARGET)) target = 'extra';
+  else if (has(sk, P.notReceived)) target = 'not_received';
+  else if (has(sk, P.rate)) target = 'rate';
+  else if (pay || (amounts.length && !q)) target = 'payment';
+  else if (q) target = 'qty';
+  else if (slot) target = 'slot';
+  else if (has(sk, QTY_TARGET)) target = 'qty';
+  const fut = findDates(sk, today, 'future');
+  const past = findDates(sk, today, 'past');
+  const saidDate = fut.dates.length > 0 || Boolean(fut.start);
+  if (!target) {
+    // "Kal ka doodh cancel karo", "Ramesh ka kal cancel": a stop for that day, not an edit.
+    if (has(sk, MILK_TALK) || (saidDate && !has(sk, P.entry) && !sk.some((w) => WALA.test(w)))) return null;
+    if (saidDate) target = 'any';
+    else {
+      cmd.intent = 'undo_last';
+      return cmd; // the customer, if one was named, narrows it to their last entry
+    }
+  }
+  cmd.intent = 'cancel';
+  cmd.target = target;
+  cmd.dates = fut.start && !fut.dates.length ? [fut.start] : fut.dates;
+  cmd.pastDates = past.start && !past.dates.length ? [past.start] : past.dates;
+  if (target === 'payment' || target === 'rate') cmd.amount = amounts[0]?.amount ?? null;
+  if (target === 'payment') cmd.mode = modeSaid('upi') && !modeSaid('cash') ? 'upi' : modeSaid('cash') && !modeSaid('upi') ? 'cash' : null;
+  if (target === 'extra' || target === 'qty' || target === 'not_received') cmd.qty = q?.qty ?? null;
+  if (target === 'slot') cmd.slot = slot;
+  needCustomer();
+  return cmd;
+}
+
 /* ---------------- Main entry ---------------- */
 
 export function parseCommand(text, { customers = [], today }) {
@@ -632,7 +835,7 @@ export function parseCommand(text, { customers = [], today }) {
   const q = findQuantity(sk);
 
   // 0. "Kal kitna doodh jaana hai?" — a question about the delivery list, answered aloud.
-  if (has(sk, P.ask) && has(sk, P.milkWord) && !q && ![P.payment, P.pending, P.bill, P.rate, P.addCustomer].some((l) => has(sk, l))) {
+  if (has(sk, P.ask) && has(sk, P.milkWord) && !q && ![P.payment, P.pending, P.bill, P.rate, P.addCustomer, P.stop].some((l) => has(sk, l))) {
     cmd.intent = 'query_delivery';
     const when = findDates(sk, today, pastTense ? 'past' : 'future');
     // A stretch of days ("is mahine", "agle 3 din") is added up; a single day is listed house by house.
@@ -676,6 +879,10 @@ export function parseCommand(text, { customers = [], today }) {
     needCustomer();
     return cmd;
   }
+
+  // Changing or taking back what was already saved.
+  const edit = editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustomer });
+  if (edit) return edit;
 
   // 1. Who still owes money?
   if (has(sk, P.pending) && !findQuantity(sk)) {
@@ -765,11 +972,7 @@ export function parseCommand(text, { customers = [], today }) {
 
   // 5b. "Ramesh ka skip hata do", "kal se phir se shuru karo": take back stops already recorded.
   if (has(sk, P.resume)) {
-    cmd.intent = 'resume';
-    const d = findDates(sk, today, 'future');
-    if (d.start) cmd.from = d.start;
-    else if (d.dates.length) cmd.dates = d.dates;
-    else cmd.from = today;
+    resumeCommand(cmd, sk, today, q);
     needCustomer();
     return cmd;
   }
@@ -790,9 +993,19 @@ export function parseCommand(text, { customers = [], today }) {
     cmd.intent = 'skip';
     const d = findDates(sk, today, pastTense ? 'past' : 'future');
     cmd.dates = d.dates;
-    if (d.needsStart) { cmd.days = d.days; cmd.missing.push('start_date'); }
-    else if (!cmd.dates.length) cmd.missing.push('dates');
     needCustomer();
+    // "Hamesha ke liye doodh mat dena", "ab se band": no milk until the family says so.
+    if (has(sk, STOP_ONGOING) && !d.days && !d.end) {
+      cmd.intent = 'stop';
+      cmd.from = d.start || d.dates[0] || today;
+      cmd.leaving = false;
+      delete cmd.dates;
+      return cmd;
+    }
+    if (d.needsStart) { cmd.days = d.days; cmd.missing.push('start_date'); }
+    // "Kal se doodh mat dena": from a day, for how long is not said. Ask.
+    else if (!cmd.dates.length && d.start) { cmd.effective_from = d.start; cmd.missing.push('duration'); }
+    else if (!cmd.dates.length) cmd.missing.push('dates');
     return cmd;
   }
 
@@ -865,7 +1078,9 @@ export function parseCommand(text, { customers = [], today }) {
     } else {
       cmd.intent = 'slot_change';
       cmd.dates = d.dates;
-      if (!cmd.dates.length) cmd.missing.push(d.needsStart ? 'start_date' : 'dates');
+      // "Kal se shaam ko dena": from a day, for how long is not said. Ask.
+      if (!cmd.dates.length && d.start) { cmd.effective_from = d.start; cmd.missing.push('duration'); }
+      else if (!cmd.dates.length) cmd.missing.push(d.needsStart ? 'start_date' : 'dates');
       if (d.needsStart) cmd.days = d.days;
     }
     return cmd;
@@ -897,7 +1112,7 @@ export function resolveSpoken(field, text, { customers = [], today, options = []
       if (has(sk, P.morning)) return 'morning';
       return null;
     case 'duration': {
-      if (has(sk, P.ongoing) || j(['hamesha', 'humesha', 'ongoing', 'always'])) return 'ongoing';
+      if (has(sk, P.ongoing) || j(['hamesha', 'humesha', 'ongoing', 'always', 'jab tak', 'pata nahi', 'bata denge', 'bolenge', 'batayenge', 'aage ke liye'])) return 'ongoing';
       const d = findDates(sk, today, 'future');
       if (d.days) return String(d.days);
       const n = numAt(sk, 0);
@@ -920,6 +1135,10 @@ export function resolveSpoken(field, text, { customers = [], today, options = []
       return a ? a.amount : (numAt(sk, 0) ?? null);
     }
     case 'name': return text.trim().replace(/^\p{L}/u, (c) => c.toUpperCase());
+    case 'phone': {
+      const digits = normalise(text).raw.map((w, i) => (/^\d+$/.test(w) ? w : NUM_SKEL.has(sk[i]) && NUM_SKEL.get(sk[i]) < 10 ? String(NUM_SKEL.get(sk[i])) : '')).join('');
+      return /^\d{10}$/.test(digits.replace(/^(91|0)(?=\d{10}$)/, '')) ? digits.slice(-10) : null;
+    }
     default: return null;
   }
 }

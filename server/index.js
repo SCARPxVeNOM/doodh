@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay, addDays } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { preview, applyAnswer, commit, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
+import { preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { seedDemo } from './seed.js';
@@ -68,7 +68,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       if (again && again.intent !== 'unknown') cmd = { ...again, text, aiText: r.text };
       else aiStatus = r.status || 'not-understood';
     }
-    const out = withReadOnlyData(preview(db, cmd, customers, today()));
+    const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }));
     res.json(aiStatus ? { ...out, aiStatus } : out);
   }));
 
@@ -77,13 +77,14 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     let { value } = req.body;
     if (!command || typeof command !== 'object' || typeof field !== 'string') return res.status(400).json({ error: 'Pehle instruction boliye.' });
     const customers = customersLite();
+    const opts = { actor: actor(req) };
     if (spoken != null) {
-      const q = (preview(db, command, customers, today()).questions || []).find((x) => x.field === field);
+      const q = (preview(db, command, customers, today(), opts).questions || []).find((x) => x.field === field);
       value = transliterateName(field, spoken, () => resolveSpoken(field, spoken, { customers, today: today(), options: q?.options || [] }));
-      if (value == null) return res.json({ ...withReadOnlyData(preview(db, command, customers, today())), unresolved: spoken });
+      if (value == null) return res.json({ ...withReadOnlyData(preview(db, command, customers, today(), opts)), unresolved: spoken });
     }
     const cmd = applyAnswer(command, field, value, customers, today());
-    res.json(withReadOnlyData(preview(db, cmd, customers, today())));
+    res.json(withReadOnlyData(preview(db, cmd, customers, today(), opts)));
   }));
 
   app.post('/api/commit', wrap((req, res) => {
@@ -160,6 +161,11 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   // Cancel several records at once: an undo right after saving, or every day of one
   // instruction from the customer's timeline. One entry in the family log.
   app.post('/api/void', wrap((req, res) => {
+    // "Wapas lo" right after a save: take back exactly what that save did, from its entry in the family log.
+    if (req.body.audit != null) {
+      const out = undoSave(db, actor(req), Number(req.body.audit));
+      return res.status(out.ok ? 200 : 404).json({ ok: out.ok, count: out.count });
+    }
     const pick = (v) => (Array.isArray(v) ? v.map(Number).filter(Number.isInteger).slice(0, 400) : []);
     const ids = { events: pick(req.body.events), payments: pick(req.body.payments) };
     const out = tx(db, () => {

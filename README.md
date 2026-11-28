@@ -85,6 +85,29 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 | "Kiska payment pending hai?" | Answers with the total and the biggest due, lists everyone, with a WhatsApp reminder button each |
 | "Ramesh ki parchi bhejo" | Says what is due, shows the bill and a WhatsApp button |
 | "Naya customer naam Gopal, 1 litre subah, rate 58" | Adds the customer after confirmation |
+| "Ramesh ko 1 December se 2 litre kar do" / "3 December se shaam ko dena" | Asks: *always, or only for some days?* Then saves from that date |
+| "Ramesh ko kal se doodh mat dena" | Asks: *how many days, or until told otherwise?* |
+
+### Change or take back anything by voice
+
+Every saved record can be corrected or cancelled by speaking. The app finds the record, reads it back (*"yeh cancel hoga: 28 Nov ka ₹500 cash payment"*) and waits for "haan". Nothing is deleted: the old record stays in the log, marked cancelled, and the bill and delivery list follow at once.
+
+| You say | App does |
+|---|---|
+| "Ramesh ka 500 wala payment cancel karo" | Cancels that payment; the amount shows as due again |
+| "Galti ho gayi, abhi wala wapas lo" | Takes back your own last save, whatever it was (a cancel too). With a name, "Ramesh ki aakhri entry hata do", it is that customer's last entry |
+| "Ramesh ka 500 wala payment 550 tha" / "Ramesh ne 500 nahi 550 diye" / "payment cash nahi UPI tha" | Corrects the payment: the old one is marked cancelled, the right one saved on the same date |
+| "Suresh ka kal wala extra hata do" / "Suresh ko kal extra mat dena" | Cancels only the extra milk, not the day's regular milk |
+| "Pooja ka kal ka nahi mila wala hata do" | Cancels the missing-milk entry; that day is charged again |
+| "Ramesh ka 2 litre wala badlav hata do" / "Ramesh ka shaam wala change hata do" | Cancels a quantity or timing change, for some days or for good |
+| "Ramesh ka naya rate cancel karo" | Cancels the latest rate change (the first rate always stays) |
+| "Ramesh ki kal ki entry cancel karo" | Cancels everything recorded for Ramesh on that day |
+| "Ramesh ne doodh lena band kar diya" / "Ramesh ko list se hata do" | Stops his milk from today until told otherwise. He stays on the list marked *band*, his dues and history stay, payments can still be recorded, and changes for later days are cancelled |
+| "Ramesh ko wapas jodo" / "Ramesh ka doodh phir se shuru karo" | Restarts his milk at the quantity and time he had before; the stopped days are not charged |
+| "Ramesh ka phone number 98765 01234 hai" / "Ramesh ka naam badal ke Ramesh Gupta kar do" | Changes the customer's details (and "abhi wala wapas lo" sets them back) |
+| "Ramesh ka number kya hai?" | Answers: phone, daily milk, rate and what is due |
+
+If there is nothing matching ("Ramesh ka 999 wala payment cancel karo"), it says so and saves nothing. A sentence that sounds like a cancel never creates a new payment or rate.
 
 ## Beyond voice
 
@@ -182,7 +205,7 @@ Results can vary a little from run to run.
 server/
   parser.js    Hindi/Hinglish/Devanagari → structured command (no network)
   ai.js        optional Sarvam AI backup: restates sentences the rules don't understand
-  actions.js   read-backs, clarifying questions, conflict checks, commits
+  actions.js   read-backs, clarifying questions, conflict checks, commits, voice cancel and undo
   ledger.js    deterministic billing engine
   bill.js      parchi lines and WhatsApp text
   db.js        SQLite schema (Node built-in driver) and audit log
@@ -193,8 +216,9 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (voice), Delivery, Grahak, Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          51 tests: billing rules, PRD voice examples, and API flows (undo, calendar,
-               delivery questions, user-testing counts)
+test/          61 tests: billing rules, PRD voice examples, API flows (undo, calendar,
+               delivery questions, user-testing counts) and voice edits (cancel, undo,
+               corrections, stop and restart, customer details)
 ```
 
 ## What it depends on

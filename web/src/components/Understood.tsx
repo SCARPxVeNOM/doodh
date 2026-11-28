@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  CalendarOff, CalendarCheck, Check, CircleAlert, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
+  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -25,6 +25,13 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   query_pending: { label: 'Kiska paisa baaki hai', icon: IndianRupee },
   query_delivery: { label: 'Delivery', icon: Truck },
   resume: { label: 'Doodh phir se shuru', icon: CalendarCheck },
+  cancel: { label: 'Entry cancel', icon: Ban },
+  undo_last: { label: 'Aakhri entry wapas', icon: Undo2 },
+  fix_payment: { label: 'Payment theek karna', icon: Wallet },
+  stop: { label: 'Doodh band (aage ke liye)', icon: UserMinus },
+  restart: { label: 'Doodh phir shuru', icon: UserCheck },
+  update_customer: { label: 'Grahak ki jaankari badalna', icon: PenLine },
+  query_customer: { label: 'Grahak ki jaankari', icon: Contact },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
 
@@ -35,12 +42,27 @@ const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
   'not-understood': 'Sarvam AI bhi nahi samajh paaya. Dusre shabdon mein boliye.',
 };
 
+// The confirm button says what will happen. On a cancel card a plain "Cancel" next to it would be ambiguous.
+const SAVE_LABEL: Partial<Record<Intent, string>> = {
+  cancel: 'Haan, cancel kariye', undo_last: 'Haan, wapas lo', stop: 'Haan, doodh band kariye', restart: 'Haan, phir shuru kariye', fix_payment: 'Haan, theek kariye', update_customer: 'Haan, badal dijiye',
+};
+
 // Answers to a question: outline buttons that warm to turmeric, the colour for "differs from routine".
 const CHOICE = 'h-auto min-h-11 py-2 text-left whitespace-normal hover:border-[var(--haldi)] hover:bg-muted';
 
 function facts(c: Command): [string, string][] {
   const f: [string, string][] = [];
+  // Cancelling or correcting: the records themselves say the dates and amounts.
+  if (c.intent === 'cancel' || c.intent === 'undo_last' || c.intent === 'fix_payment') {
+    if (c.customer) f.push(['Grahak', c.customer.name]);
+    if (c.intent === 'undo_last' && c.lastBy) f.push(['Kisne likha tha', c.lastBy]);
+    for (const l of c.lines || []) f.push([c.intent === 'fix_payment' ? 'Purana' : 'Hatega', l]);
+    if (c.intent === 'fix_payment' && c.amount != null) f.push(['Nayi rakam', rs(c.amount)]);
+    if (c.intent === 'fix_payment' && c.mode) f.push(['Naya tareeka', c.mode === 'upi' ? 'UPI' : 'Cash']);
+    return f;
+  }
   if (c.customer) f.push(['Grahak', c.customer.name]);
+  if (c.intent === 'update_customer' && c.oldValue) f.push(['Pehle', c.oldValue]);
   if (c.all) f.push(['Grahak', 'Common rate wale sab']);
   if (c.name) f.push(['Naam', c.name]);
   if (c.dates?.length) f.push([c.dates.length > 1 ? 'Tareekhein' : 'Tareekh', fmtDateList(c.dates)]);
@@ -50,7 +72,7 @@ function facts(c: Command): [string, string][] {
     f.push(['Kab', c.period ? `${c.period.replace(/ mein$/, '')}, ${span}` : span]);
   }
   if (c.effective_from) f.push(['Kab se', fmtDate(c.effective_from)]);
-  if (c.intent === 'resume' && c.from && !c.dates?.length) f.push(['Kab se', fmtDate(c.from)]);
+  if ((c.intent === 'resume' || c.intent === 'stop' || c.intent === 'restart') && c.from && !c.dates?.length) f.push(['Kab se', fmtDate(c.from)]);
   if (c.qty != null) f.push(['Doodh', qtyLabel(c.qty)]);
   if (c.slot) f.push(['Samay', slotLabel(c.slot)]);
   if (c.purpose) f.push(['Kis liye', c.purpose === 'compensation' ? 'Compensation' : 'Paid extra']);
@@ -89,7 +111,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
 
       {list.length > 0 && (
         <dl className="facts">
-          {list.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          {list.map(([k, v], i) => <div key={`${k}-${i}`}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
       )}
 
@@ -170,9 +192,9 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
         {c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty && (
           <Button asChild variant="whatsapp"><a href={p.bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a></Button>
         )}
-        <Button variant="outline" onClick={onCancel}>{p.readOnly ? 'Band kariye' : 'Cancel'}</Button>
+        <Button variant="outline" onClick={onCancel}>{p.readOnly ? 'Band kariye' : SAVE_LABEL[c.intent] ? 'Nahi, rehne do' : 'Cancel'}</Button>
         {p.ready && p.conflicts.length > 0 && <Button variant="destructive" onClick={() => onSave(true)} disabled={saving}>Phir bhi save kariye</Button>}
-        {canSave && <Button variant="success" onClick={() => onSave(false)} disabled={saving}><Check />Haan, save kariye</Button>}
+        {canSave && <Button variant="success" onClick={() => onSave(false)} disabled={saving}><Check />{SAVE_LABEL[c.intent] || 'Haan, save kariye'}</Button>}
       </div>
       {canListen && !p.readOnly && (q || canSave) && (
         <div className="voice-hint"><Mic />{q ? 'Jawab bol bhi sakte hain' : '“Haan” bolkar save, “Nahi” bolkar cancel'}</div>

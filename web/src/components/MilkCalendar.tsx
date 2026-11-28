@@ -13,9 +13,12 @@ const shiftMonth = (m: string, n: number) => {
   return d.toISOString().slice(0, 7);
 };
 
+// A customer who stopped taking milk ("doodh lena band kar diya"): no milk and no charge until restarted.
+const stopped = (d: CalendarDay) => !d.none && d.regularQty === 0 && !d.extras?.length;
+
 function kind(d: CalendarDay) {
   if (d.none) return 'none';
-  if (d.skip) return 'off';
+  if (d.skip || stopped(d)) return 'off';
   if (d.notReceived) return 'missing';
   if (d.extras?.some((e) => e.purpose === 'compensation')) return 'comp';
   if (d.extras?.length || d.qty !== d.regularQty || d.slot !== d.regularSlot) return 'changed';
@@ -25,6 +28,7 @@ function kind(d: CalendarDay) {
 function describe(d: CalendarDay) {
   if (d.none) return 'Is din grahak nahi the.';
   if (d.skip) return `Doodh band${d.skipBy ? `, ${d.skipBy} ne darj kiya` : ''}. Bill mein credit.`;
+  if (stopped(d)) return 'Doodh band tha, jab tak phir shuru na ho. Koi charge nahi.';
   const parts = [`${qtyLabel(d.qty)} ${slotLabel(d.slot).toLowerCase()}`];
   if (d.qty !== d.regularQty) parts.push(`regular ${qtyLabel(d.regularQty)}`);
   for (const e of d.extras || []) parts.push(`+${qtyLabel(e.qty)} ${e.purpose === 'compensation' ? 'compensation' : 'paid extra'}${e.by ? ` (${e.by})` : ''}`);
@@ -86,7 +90,7 @@ export function MilkCalendar({ id, today, tick }: { id: number; today: string; t
               disabled={d.none}
             >
               <span className="cal-n">{Number(d.date.slice(8))}</span>
-              {!d.none && <span className="cal-q num">{d.skip ? '–' : qtyShort(d.litres || 0)}</span>}
+              {!d.none && <span className="cal-q num">{d.skip || stopped(d) ? '–' : qtyShort(d.litres || 0)}</span>}
             </button>
           );
         })}

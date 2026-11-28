@@ -53,7 +53,8 @@ export default function Log({ meta, tick, notify, refresh }: Shared) {
           <ul className="log">
             {items.map((r) => {
               const who = r.actor === 'Seed' ? 'Demo' : r.actor;
-              const undone = r.action === 'undo' || r.action === 'void' || r.action.startsWith('void_');
+              // Taken back later, or itself a take-back: shown muted. Nothing is removed from the log.
+              const undone = Boolean(r.undone) || r.action === 'undo' || r.action === 'void' || r.action.startsWith('void_');
               return (
                 <li key={r.id} className={undone ? 'undone' : ''}>
                   <Avatar name={who} />

@@ -17,6 +17,8 @@ const SAY_LIKE = [
   'Kal kitna doodh jaana hai?',
   'Kiska payment pending hai?',
   'रमेश को आधा लीटर कंपनसेशन दिया',
+  'Amit ka 1000 wala payment cancel karo',
+  'Galti ho gayi, abhi wala wapas lo',
 ];
 
 // Speech recognition languages. Hindi and English are read by the app's own rules;
@@ -120,7 +122,7 @@ export default function Speak({ meta, operator, tick, notify, refresh, go }: Sha
       if (out.ok) {
         const taskId = task.end('saved');
         const msg = out.message || 'Save ho gaya';
-        const undo = out.undo && (out.undo.events.length || out.undo.payments.length) ? out.undo : null;
+        const undo = out.undo?.audit ? out.undo : null;
         // A misheard name or date can be taken back in one tap. The record is voided, never erased.
         notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo, taskId) } : undefined);
         speak(msg);
