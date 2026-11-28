@@ -39,6 +39,13 @@ export function fmtDateSpan(list: string[]) {
   return d.map(fmtDate).join(', ');
 }
 
+// A run of days from one date to another: "1–28 Nov" or "30 Nov – 2 Dec".
+export function fmtSpan(from: string, to: string) {
+  if (from === to) return fmtDate(from);
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8, 10))}–${fmtDate(to)}`;
+  return `${fmtDate(from)} – ${fmtDate(to)}`;
+}
+
 export function fmtDateList(list: string[]) {
   if (!list.length) return '';
   return list.length > 1 ? `${fmtDateSpan(list)} (${new Set(list).size} din)` : fmtDate(list[0]);

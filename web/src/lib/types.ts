@@ -2,7 +2,7 @@ export type Slot = 'morning' | 'evening';
 
 export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
-  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'unknown';
+  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown';
 
 export interface Command {
   text?: string;
@@ -24,6 +24,14 @@ export interface Command {
   all?: boolean;
   delivered?: boolean;
   month?: string;
+  from?: string;
+  to?: string;
+  period?: string | null;
+  heardName?: string;
+  measure?: 'collected';
+  several?: boolean;
+  qtyDelta?: number;
+  baseQty?: number;
 }
 
 export interface Question {
@@ -63,7 +71,12 @@ export interface Preview {
   unresolved?: string;
   bill?: Bill;
   pending?: PendingRow[];
+  delivery?: DeliveryDay;
+  sales?: SalesReport;
 }
+
+export interface SalesRow { id: number; name: string; litres: number; amount: number; days: number; offDays: number; received: number }
+export interface SalesReport { from: string; to: string; rows: SalesRow[]; litres: number; amount: number; received: number }
 
 export interface CommitResult {
   ok: boolean; message?: string; error?: string; conflicts?: Conflict[];
@@ -109,3 +122,12 @@ export interface CustomerDetail {
 export interface Activity { id: number; at: string; actor?: string; action: string; customer_name?: string; detail?: { text?: string; forced?: boolean } }
 
 export interface Meta { today: string; version: number; business: string }
+
+export interface TaskRow {
+  id: number; at: string; actor?: string; intent: Intent; outcome: 'saved' | 'answered' | 'cancelled';
+  spoken: number; typed: number; tapped: number; questions: number; retries: number; ms: number; undone: number;
+}
+export interface TaskSummary {
+  total: number; done: number; cancelled: number; voiceOnly: number; medianSeconds: number | null;
+  undone: number; testers: number; recent: TaskRow[];
+}

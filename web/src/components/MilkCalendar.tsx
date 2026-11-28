@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
 import { fmtDate, fmtMonth, qtyLabel, qtyShort, rs, slotLabel, weekday } from '../lib/format';
@@ -64,8 +65,8 @@ export function MilkCalendar({ id, today, tick }: { id: number; today: string; t
           </div>
         </div>
         <div className="cal-nav">
-          <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} disabled={!canBack} aria-label="Pichhla mahina"><ChevronLeft /></button>
-          <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, 1))} disabled={!canFwd} aria-label="Agla mahina"><ChevronRight /></button>
+          <Button variant="outline" size="icon-sm" className="text-muted-foreground disabled:opacity-35" onClick={() => setMonth(shiftMonth(month, -1))} disabled={!canBack} aria-label="Pichhla mahina"><ChevronLeft /></Button>
+          <Button variant="outline" size="icon-sm" className="text-muted-foreground disabled:opacity-35" onClick={() => setMonth(shiftMonth(month, 1))} disabled={!canFwd} aria-label="Agla mahina"><ChevronRight /></Button>
         </div>
       </div>
 

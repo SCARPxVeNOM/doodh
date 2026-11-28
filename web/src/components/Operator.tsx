@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 
 export function Avatar({ name }: { name?: string }) {
   const n = name || '?';
@@ -8,9 +9,9 @@ export function Avatar({ name }: { name?: string }) {
 
 export function OperatorBadge({ name, onClick }: { name: string; onClick: () => void }) {
   return (
-    <button className="who" onClick={onClick} aria-label={`Aap ${name || 'kaun'} ke naam se likh rahe hain. Badalne ke liye dabaiye`}>
+    <Button variant="outline" className="h-9 w-fit gap-2 rounded-full pr-3.5 pl-1" onClick={onClick} aria-label={`Aap ${name || 'kaun'} ke naam se likh rahe hain. Badalne ke liye dabaiye`}>
       <Avatar name={name} />{name || 'Kaun?'}
-    </button>
+    </Button>
   );
 }
 
@@ -34,12 +35,12 @@ export function OperatorDialog({ open, current, onPick, onClose }: { open: boole
         </div>
         <div className="pick-two">
           {['Maa', 'Bhai'].map((n) => (
-            <button key={n} onClick={() => onPick(n)} aria-pressed={current === n}><Avatar name={n} />{n}</button>
+            <Button key={n} variant="outline" onClick={() => onPick(n)} aria-pressed={current === n} className="h-auto flex-col gap-2.5 rounded-2xl bg-muted py-5 text-lg hover:border-primary aria-pressed:border-primary aria-pressed:bg-secondary"><Avatar name={n} />{n}</Button>
           ))}
         </div>
         <form className="type-row" onSubmit={(e) => { e.preventDefault(); if (other.trim()) onPick(other.trim()); }}>
           <input className="field" placeholder="Ya apna naam likhiye" value={other} onChange={(e) => setOther(e.target.value)} />
-          <button className="btn quiet" disabled={!other.trim()}>Save</button>
+          <Button variant="outline" size="lg" disabled={!other.trim()}>Save</Button>
         </form>
       </div>
     </dialog>

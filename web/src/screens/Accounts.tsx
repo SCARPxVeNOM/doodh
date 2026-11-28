@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { BadgeCheck, Copy, Printer, Send } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
@@ -71,10 +72,10 @@ export default function Accounts({ meta, tick, notify, focusCustomer, refresh }:
       {bill && <Khata bill={bill} />}
       {bill && !bill.empty && (
         <div className="bill-actions no-print">
-          {bill.customer.phone && <a className="btn whatsapp" href={bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a>}
-          <button className="btn quiet" onClick={copy}><Copy />Copy</button>
-          <button className="btn quiet" onClick={() => window.print()}><Printer />Print ya PDF</button>
-          <button className="btn quiet" onClick={finalize}><BadgeCheck />Final kariye</button>
+          {bill.customer.phone && <Button asChild variant="whatsapp"><a href={bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a></Button>}
+          <Button variant="outline" onClick={copy}><Copy />Copy</Button>
+          <Button variant="outline" onClick={() => window.print()}><Printer />Print ya PDF</Button>
+          <Button variant="outline" onClick={finalize}><BadgeCheck />Final kariye</Button>
         </div>
       )}
 
@@ -90,7 +91,7 @@ export default function Accounts({ meta, tick, notify, focusCustomer, refresh }:
               <li key={p.id}>
                 <div><strong>{p.name}</strong><div className="faint small">Is mahine ab tak {rs(p.running)}</div></div>
                 <span className="num">{rs(p.due)}</span>
-                {p.waLink ? <a className="btn whatsapp sm" href={p.waLink} target="_blank" rel="noopener">Yaad dilaiye</a> : <span />}
+                {p.waLink ? <Button asChild variant="whatsapp" size="sm"><a href={p.waLink} target="_blank" rel="noopener">Yaad dilaiye</a></Button> : <span />}
               </li>
             ))}
           </ul>

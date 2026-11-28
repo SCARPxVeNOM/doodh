@@ -4,13 +4,32 @@ import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { preview, applyAnswer, commit, customerSummary, deliveryList, pendingList, pendingReadback, billReadback } from './actions.js';
+import { preview, applyAnswer, commit, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { seedDemo } from './seed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
+
+// A task is done when it was saved or answered. "Voice only" means every input in it
+// was spoken: the instruction, each answer and the final "haan".
+export function taskSummary(rows) {
+  const done = rows.filter((r) => r.outcome !== 'cancelled');
+  const secs = done.map((r) => r.ms / 1000).sort((a, b) => a - b);
+  const mid = secs.length >> 1;
+  const median = !secs.length ? null : secs.length % 2 ? secs[mid] : (secs[mid - 1] + secs[mid]) / 2;
+  return {
+    total: rows.length,
+    done: done.length,
+    cancelled: rows.length - done.length,
+    voiceOnly: done.filter((r) => r.spoken > 0 && !r.typed && !r.tapped).length,
+    medianSeconds: median == null ? null : Math.round(median * 10) / 10,
+    undone: rows.filter((r) => r.undone).length,
+    testers: new Set(rows.map((r) => r.actor)).size,
+    recent: rows.slice(0, 8),
+  };
+}
 
 export function createApp(db) {
   const app = express();
@@ -44,6 +63,7 @@ export function createApp(db) {
   app.post('/api/answer', wrap((req, res) => {
     const { command, field, spoken } = req.body;
     let { value } = req.body;
+    if (!command || typeof command !== 'object' || typeof field !== 'string') return res.status(400).json({ error: 'Pehle instruction boliye.' });
     const customers = customersLite();
     if (spoken != null) {
       const q = (preview(db, command, customers, today()).questions || []).find((x) => x.field === field);
@@ -57,15 +77,25 @@ export function createApp(db) {
   app.post('/api/commit', wrap((req, res) => {
     const { command, force } = req.body;
     const out = commit(db, command, actor(req), { force: !!force, today: today() });
-    res.status(out.ok ? 200 : 409).json(out);
+    res.status(out.ok ? 200 : out.invalid ? 400 : 409).json(out);
   }));
 
-  // Bills and "who owes" are read-only: answer them straight away.
+  // Bills, "who owes" and "how much milk goes out" are read-only: answer them straight away.
   function withReadOnlyData(p) {
     const cmd = p.command;
     if (cmd.intent === 'query_pending') {
       p.pending = pendingWithReminders();
       p.readback = pendingReadback(p.pending);
+    }
+    if (cmd.intent === 'query_delivery') {
+      if (cmd.missing.includes('customer')) { /* the question names who was not found */ }
+      else if (cmd.from) {
+        p.sales = salesReport(db, { from: cmd.from, to: cmd.to, customerId: cmd.customer?.id, today: today() });
+        p.readback = salesReadback(p.sales, { today: today(), customer: cmd.customer, label: cmd.period, measure: cmd.measure });
+      } else {
+        p.delivery = deliveryList(db, cmd.date);
+        p.readback = deliveryReadback(p.delivery, { today: today(), slot: cmd.slot, customer: cmd.customer });
+      }
     }
     if (cmd.intent === 'bill' && cmd.customer) {
       p.bill = buildBill(cmd.customer.id, cmd.month);
@@ -147,7 +177,7 @@ export function createApp(db) {
     const id = Number(req.params.id);
     const ctx = loadCustomerContext(db, id);
     if (!ctx) return res.status(404).json({ error: 'Customer nahi mila' });
-    const month = /^\d{4}-\d{2}$/.test(String(req.query.month)) ? String(req.query.month) : monthOf(today());
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month)) ? String(req.query.month) : monthOf(today());
     const days = [];
     for (const date of eachDay(`${month}-01`, monthEnd(month))) {
       const p = dayPlan(ctx, date);
@@ -165,7 +195,11 @@ export function createApp(db) {
 
   /* ---- Delivery list ---- */
 
-  app.get('/api/delivery', wrap((req, res) => res.json(deliveryList(db, String(req.query.date || today())))));
+  app.get('/api/delivery', wrap((req, res) => {
+    const date = String(req.query.date || today());
+    if (!isRealDate(date)) return res.status(400).json({ error: 'Tareekh sahi nahi hai.' });
+    res.json(deliveryList(db, date));
+  }));
 
   /* ---- Bills ---- */
 
@@ -187,6 +221,7 @@ export function createApp(db) {
 
   app.get('/api/bill/:id', wrap((req, res) => {
     const month = String(req.query.month || monthOf(today()));
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Mahina sahi nahi hai.' });
     const b = buildBill(Number(req.params.id), month, req.query.full === '1');
     if (!b) return res.status(404).json({ error: 'Customer nahi mila' });
     res.json(b);
@@ -223,6 +258,29 @@ export function createApp(db) {
     const rows = db.prepare(`SELECT a.*, c.name AS customer_name FROM audit a LEFT JOIN customers c ON c.id = a.customer_id
       ORDER BY a.id DESC LIMIT ?`).all(Math.min(200, Number(req.query.limit) || 50));
     res.json(rows.map((r) => ({ ...r, detail: safeJson(r.detail) })));
+  }));
+
+  /* ---- User testing: how each spoken task went ---- */
+
+  app.post('/api/tasks', wrap((req, res) => {
+    const b = req.body || {};
+    if (!['saved', 'answered', 'cancelled'].includes(b.outcome)) return res.status(400).json({ error: 'Outcome chahiye' });
+    const n = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+    const r = db.prepare('INSERT INTO tasks (actor, intent, outcome, spoken, typed, tapped, questions, retries, ms) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(actor(req), String(b.intent || 'unknown').slice(0, 30), b.outcome, n(b.spoken, 99), n(b.typed, 99), n(b.tapped, 99), n(b.questions, 99), n(b.retries, 99), n(b.ms, 3_600_000));
+    res.json({ id: Number(r.lastInsertRowid) });
+  }));
+
+  app.post('/api/tasks/:id/undo', wrap((req, res) => {
+    const r = db.prepare('UPDATE tasks SET undone=1 WHERE id=?').run(Number(req.params.id));
+    res.status(r.changes ? 200 : 404).json({ ok: r.changes > 0 });
+  }));
+
+  app.get('/api/tasks', wrap((_req, res) => res.json(taskSummary(db.prepare('SELECT * FROM tasks ORDER BY id DESC').all()))));
+
+  app.post('/api/tasks/reset', wrap((_req, res) => {
+    db.exec("DELETE FROM tasks; DELETE FROM sqlite_sequence WHERE name = 'tasks';");
+    res.json({ ok: true });
   }));
 
   app.post('/api/demo/reset', wrap((req, res) => {

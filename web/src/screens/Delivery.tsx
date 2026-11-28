@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CalendarDays, ChevronLeft, ChevronRight, Moon, Phone, Printer, Send, Sun } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
@@ -21,8 +23,11 @@ function shareText(day: DeliveryDay, slot: Slot, rel: string) {
   return lines.join('\n');
 }
 
-export default function Delivery({ meta, tick }: Shared) {
-  const [date, setDate] = useState(meta.today);
+// Morning/evening: two large halves, the chosen one filled with ink.
+const SLOT = 'h-auto flex-col items-start gap-0 px-4 py-3 text-left font-normal [&_svg:not([class*=size-])]:size-4';
+
+export default function Delivery({ meta, tick, focusDate }: Shared) {
+  const [date, setDate] = useState(focusDate || meta.today);
   const [slot, setSlot] = useState<Slot>('morning');
   const [day, setDay] = useState<DeliveryDay | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -41,27 +46,29 @@ export default function Delivery({ meta, tick }: Shared) {
           <p className="page-sub">Kisko kitna doodh dena hai, sab badlaav ke saath.</p>
         </div>
         <div className="day-picker">
-          <button className="icon-btn" onClick={() => setDate(shift(date, -1))} aria-label="Pichhla din"><ChevronLeft /></button>
-          <button
-            className="day"
+          <Button variant="outline" size="icon" className="text-muted-foreground" onClick={() => setDate(shift(date, -1))} aria-label="Pichhla din"><ChevronLeft /></Button>
+          <Button
+            variant="ghost"
+            className="h-auto min-w-[150px] flex-col gap-0 px-3 py-1.5 leading-tight hover:bg-card"
             onClick={() => { try { picker.current?.showPicker(); } catch { picker.current?.focus(); } }}
             aria-label={`${rel}, ${fmtDate(date)}. Tareekh badalne ke liye dabaiye`}
           >
-            <span><CalendarDays />{rel}</span><small>{fmtDate(date)}</small>
-          </button>
+            <span className="inline-flex items-center gap-1.5 text-base font-bold"><CalendarDays className="size-4 text-muted-foreground" />{rel}</span>
+            <small className="text-[0.85rem] font-medium text-muted-foreground">{fmtDate(date)}</small>
+          </Button>
           <input ref={picker} className="sr-only" type="date" tabIndex={-1} aria-hidden="true" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-          <button className="icon-btn" onClick={() => setDate(shift(date, 1))} aria-label="Agla din"><ChevronRight /></button>
+          <Button variant="outline" size="icon" className="text-muted-foreground" onClick={() => setDate(shift(date, 1))} aria-label="Agla din"><ChevronRight /></Button>
         </div>
       </div>
 
-      <div className="slot-switch" role="group" aria-label="Samay">
-        <button aria-pressed={slot === 'morning'} onClick={() => setSlot('morning')}>
-          <strong><Sun />Subah</strong>{day ? `${day.morning.length} ghar, ${day.totals.morning} litre` : ''}
-        </button>
-        <button aria-pressed={slot === 'evening'} onClick={() => setSlot('evening')}>
-          <strong><Moon />Shaam</strong>{day ? `${day.evening.length} ghar, ${day.totals.evening} litre` : ''}
-        </button>
-      </div>
+      <ToggleGroup type="single" variant="outline" className="mb-4 grid w-full grid-cols-2" value={slot} onValueChange={(v) => v && setSlot(v as Slot)} aria-label="Samay">
+        {(['morning', 'evening'] as const).map((s) => (
+          <ToggleGroupItem key={s} value={s} className={SLOT}>
+            <strong className="inline-flex items-center gap-1.5 text-[1.05rem]">{s === 'morning' ? <Sun /> : <Moon />}{s === 'morning' ? 'Subah' : 'Shaam'}</strong>
+            <span className="opacity-80">{day ? `${day[s].length} ghar, ${day.totals[s]} litre` : ''}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
 
       {day && (list.length ? (
         <ul className="route">{list.map((i) => <Row key={i.id} i={i} />)}</ul>
@@ -69,8 +76,8 @@ export default function Delivery({ meta, tick }: Shared) {
 
       {day && list.length > 0 && (
         <div className="bill-actions no-print">
-          <a className="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(shareText(day, slot, rel))}`} target="_blank" rel="noopener"><Send />List WhatsApp par bhejiye</a>
-          <button className="btn quiet" onClick={() => window.print()}><Printer />Print</button>
+          <Button asChild variant="whatsapp"><a href={`https://wa.me/?text=${encodeURIComponent(shareText(day, slot, rel))}`} target="_blank" rel="noopener"><Send />List WhatsApp par bhejiye</a></Button>
+          <Button variant="outline" onClick={() => window.print()}><Printer />Print</Button>
         </div>
       )}
 
@@ -95,7 +102,7 @@ function Row({ i, off = false }: { i: DeliveryItem; off?: boolean }) {
         {!off && i.tags.map((t) => <div key={t} className={`why${/compensation/.test(t) ? ' comp' : ''}`}>{t}</div>)}
         {!off && i.notReceived && <div className="why missing">Shikayat: doodh nahi mila</div>}
       </div>
-      {i.phone ? <a className="call" href={`tel:${i.phone}`} aria-label={`${i.name} ko call kariye`}><Phone /></a> : <span />}
+      {i.phone ? <Button asChild variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground"><a href={`tel:${i.phone}`} aria-label={`${i.name} ko call kariye`}><Phone /></a></Button> : <span />}
     </li>
   );
 }

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { ArrowLeft, CalendarClock, MessageCircle, Phone, Plus, ReceiptText, Search, X } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
 import { fmtDate, fmtDateSpan, qtyLabel, rs, slotLabel } from '../lib/format';
 import type { CustomerDetail, CustomerSummary, LedgerEvent } from '../lib/types';
 import { MilkCalendar } from '../components/MilkCalendar';
+
+// A record's cancel stays quiet until hovered; the first tap arms it, the second cancels.
+const CANCEL = 'text-muted-foreground hover:bg-[var(--khata-wash)] hover:text-destructive';
 
 export default function Customers(props: Shared) {
   const { tick, focusCustomer } = props;
@@ -25,7 +29,7 @@ export default function Customers(props: Shared) {
           <h1 className="page-title">Grahak</h1>
           <p className="page-sub">{list.length} ghar, roz ka doodh aur aaj tak ka hisaab.</p>
         </div>
-        <button className="btn" onClick={() => setAdding(true)}><Plus />Naya grahak</button>
+        <Button onClick={() => setAdding(true)}><Plus />Naya grahak</Button>
       </div>
       <div className="search">
         <Search />
@@ -111,7 +115,7 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
   const tel = s.phone?.replace(/\D/g, '');
   return (
     <>
-      <button className="btn quiet sm" onClick={onBack}><ArrowLeft />Sab grahak</button>
+      <Button variant="ghost" size="sm" className="-ml-3 text-muted-foreground" onClick={onBack}><ArrowLeft />Sab grahak</Button>
       <div className="profile-head">
         <span className="initial">{s.name.charAt(0)}</span>
         <div>
@@ -120,9 +124,9 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
         </div>
       </div>
       <div className="profile-actions">
-        <button className="btn" onClick={() => go('accounts', { customerId: id })}><ReceiptText />Bill dekhiye</button>
-        {tel && <a className="btn quiet" href={`tel:${tel}`}><Phone />Call</a>}
-        {tel && <a className="btn quiet" href={`https://wa.me/${tel.length === 10 ? `91${tel}` : tel}`} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a>}
+        <Button onClick={() => go('accounts', { customerId: id })}><ReceiptText />Bill dekhiye</Button>
+        {tel && <Button asChild variant="outline"><a href={`tel:${tel}`}><Phone />Call</a></Button>}
+        {tel && <Button asChild variant="outline"><a href={`https://wa.me/${tel.length === 10 ? `91${tel}` : tel}`} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a></Button>}
       </div>
       <dl className="stats">
         <div><dt>Roz ka doodh</dt><dd className="num">{qtyLabel(s.qty)} {slotLabel(s.slot).toLowerCase()}</dd></div>
@@ -153,9 +157,9 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
                 </div>
               </div>
               {!voided ? (
-                <button className={`row-cancel${armed === key ? ' armed' : ''}`} onClick={() => cancel(key, { events: g.ids })} aria-label={`${describe(g)} cancel kariye`}>
+                <Button variant={armed === key ? 'destructive' : 'ghost'} size="xs" className={armed === key ? '' : CANCEL} onClick={() => cancel(key, { events: g.ids })} aria-label={`${describe(g)} cancel kariye`}>
                   {armed === key ? (g.ids.length > 1 ? `Pakka? ${g.ids.length} din` : 'Pakka?') : <><X />Cancel</>}
-                </button>
+                </Button>
               ) : <span />}
             </li>
           );
@@ -173,9 +177,9 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
               <span className="d">{fmtDate(p.date)}</span>
               <div><div className="what num" style={{ fontSize: '1.15rem' }}>{rs(p.amount)}</div><div className="src">{p.mode === 'upi' ? 'UPI' : 'Cash'}, {p.recorded_by} ne darj kiya{voided ? `; ${p.voided_by} ne cancel kiya` : ''}</div></div>
               {!voided ? (
-                <button className={`row-cancel${armed === key ? ' armed' : ''}`} onClick={() => cancel(key, { payments: [p.id] })} aria-label={`${rs(p.amount)} payment cancel kariye`}>
+                <Button variant={armed === key ? 'destructive' : 'ghost'} size="xs" className={armed === key ? '' : CANCEL} onClick={() => cancel(key, { payments: [p.id] })} aria-label={`${rs(p.amount)} payment cancel kariye`}>
                   {armed === key ? 'Pakka?' : <><X />Cancel</>}
-                </button>
+                </Button>
               ) : <span />}
             </li>
           );
@@ -228,8 +232,8 @@ function AddCustomer({ open, onClose, onAdded, notify, meta }: Shared & { open: 
         </div>
         {error && <div className="note stop">{error}</div>}
         <div className="dialog-actions">
-          <button type="button" className="btn quiet" onClick={onClose}>Cancel</button>
-          <button className="btn">Grahak jodiye</button>
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button>Grahak jodiye</Button>
         </div>
       </form>
     </dialog>

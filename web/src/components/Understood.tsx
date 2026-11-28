@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import {
-  CalendarOff, CircleAlert, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
+  CalendarOff, CalendarCheck, Check, CircleAlert, Send, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
 } from 'lucide-react';
-import { fmtDate, fmtDateList, qtyLabel, rs, slotLabel } from '../lib/format';
+import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
 import { Khata } from './Khata';
+import { DayGlance } from './DayGlance';
 import { canListen } from '../lib/speech';
 
-const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
+export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   skip: { label: 'Doodh band', icon: CalendarOff },
   extra: { label: 'Extra doodh', icon: PackagePlus },
   temp_qty: { label: 'Kuch din ke liye quantity', icon: Repeat },
@@ -21,8 +23,13 @@ const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   add_customer: { label: 'Naya grahak', icon: UserPlus },
   bill: { label: 'Bill', icon: ReceiptText },
   query_pending: { label: 'Kiska paisa baaki hai', icon: IndianRupee },
+  query_delivery: { label: 'Delivery', icon: Truck },
+  resume: { label: 'Doodh phir se shuru', icon: CalendarCheck },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
+
+// Answers to a question: outline buttons that warm to turmeric, the colour for "differs from routine".
+const CHOICE = 'h-auto min-h-11 py-2 text-left whitespace-normal hover:border-[var(--haldi)] hover:bg-muted';
 
 function facts(c: Command): [string, string][] {
   const f: [string, string][] = [];
@@ -31,7 +38,12 @@ function facts(c: Command): [string, string][] {
   if (c.name) f.push(['Naam', c.name]);
   if (c.dates?.length) f.push([c.dates.length > 1 ? 'Tareekhein' : 'Tareekh', fmtDateList(c.dates)]);
   if (c.date) f.push(['Tareekh', fmtDate(c.date)]);
+  if (c.from && c.to) {
+    const span = fmtSpan(c.from, c.to).replace(/ /g, '\u00a0').replace('–', '\u2060–\u2060'); // keep "1–31 Oct" on one line
+    f.push(['Kab', c.period ? `${c.period.replace(/ mein$/, '')}, ${span}` : span]);
+  }
   if (c.effective_from) f.push(['Kab se', fmtDate(c.effective_from)]);
+  if (c.intent === 'resume' && c.from && !c.dates?.length) f.push(['Kab se', fmtDate(c.from)]);
   if (c.qty != null) f.push(['Doodh', qtyLabel(c.qty)]);
   if (c.slot) f.push(['Samay', slotLabel(c.slot)]);
   if (c.purpose) f.push(['Kis liye', c.purpose === 'compensation' ? 'Compensation' : 'Paid extra']);
@@ -47,12 +59,16 @@ interface Props {
   onAnswer: (field: string, value: string | number) => void;
   onSave: (force: boolean) => void;
   onCancel: () => void;
+  onOpenDelivery: (date: string) => void;
+  today: string;
   saving: boolean;
 }
 
-export function Understood({ preview: p, onAnswer, onSave, onCancel, saving }: Props) {
+export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDelivery, today, saving }: Props) {
   const c = p.command;
-  const { label, icon: Icon } = KIND[c.intent] || KIND.unknown;
+  const kind = KIND[c.intent] || KIND.unknown;
+  const { icon: Icon } = kind;
+  const label = c.measure === 'collected' ? 'Kitna paisa aaya' : c.intent === 'query_delivery' && c.from ? 'Kitna doodh gaya' : kind.label;
   const q = p.questions.find((x) => !x.soft) || p.questions[0];
   const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
   const list = facts(c);
@@ -79,7 +95,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, saving }: P
             {x.message}
             {x.suggest?.purpose && (
               <div className="choices" style={{ marginTop: 10 }}>
-                <button className="choice" onClick={() => onAnswer('purpose', x.suggest!.purpose!)}>Paid extra maan lo</button>
+                <Button variant="outline" className={CHOICE} onClick={() => onAnswer('purpose', x.suggest!.purpose!)}>Paid extra maan lo</Button>
               </div>
             )}
           </div>
@@ -97,20 +113,57 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, saving }: P
               <li key={r.id}>
                 <div><strong>{r.name}</strong><div className="faint small">Is mahine ab tak {rs(r.running)}</div></div>
                 <span className="num">{rs(r.due)}</span>
-                {r.waLink ? <a className="btn whatsapp sm" href={r.waLink} target="_blank" rel="noopener">Yaad dilaiye</a> : <span />}
+                {r.waLink ? <Button asChild variant="whatsapp" size="sm"><a href={r.waLink} target="_blank" rel="noopener">Yaad dilaiye</a></Button> : <span />}
               </li>
             ))}
           </ul>
         ) : <p className="muted">Pichhle mahine tak sabka paisa aa gaya hai.</p>
       )}
 
+      {c.heardName && !c.customer && (
+        <p className="muted">“{c.heardName}” naya grahak hai? Boliye: “Naya grahak {c.heardName}, 1 litre subah, rate 60”.</p>
+      )}
+
+      {c.measure === 'collected' && p.sales && !c.customer && p.sales.rows.some((r) => r.received > 0) && (
+        <ul className="dues sales" aria-label="Kis grahak se kitna aaya">
+          {p.sales.rows.filter((r) => r.received > 0).sort((a, b) => b.received - a.received).map((r) => (
+            <li key={r.id}>
+              <strong>{r.name}</strong>
+              <span />
+              <span className="num">{rs(r.received)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {c.intent === 'query_delivery' && c.measure !== 'collected' && p.sales && !c.customer && p.sales.rows.some((r) => r.litres > 0) && (
+        <ul className="dues sales" aria-label="Grahak ke hisaab se">
+          {p.sales.rows.filter((r) => r.litres > 0).map((r) => (
+            <li key={r.id}>
+              <div><strong>{r.name}</strong><div className="faint small">{r.days} din{r.offDays ? `, ${r.offDays} din band` : ''}</div></div>
+              <span className="num">{qtyShort(r.litres)} L</span>
+              <span className="num">{rs(r.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {c.intent === 'query_delivery' && p.delivery && !c.customer && (
+        <div style={{ marginTop: 4 }}>
+          <DayGlance day={p.delivery} when={p.delivery.date === today ? 'aaj' : p.delivery.date === addDays(today, 1) ? 'kal' : `${fmtDate(p.delivery.date)} ko`} />
+        </div>
+      )}
+
       <div className="sheet-actions">
-        {c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty && (
-          <a className="btn whatsapp" href={p.bill.waLink} target="_blank" rel="noopener">WhatsApp par bhejiye</a>
+        {c.intent === 'query_delivery' && p.delivery && (
+          <Button variant="outline" onClick={() => onOpenDelivery(p.delivery!.date)}><Truck />Poori list kholiye</Button>
         )}
-        <button className="btn quiet" onClick={onCancel}>{p.readOnly ? 'Band kariye' : 'Cancel'}</button>
-        {p.ready && p.conflicts.length > 0 && <button className="btn danger" onClick={() => onSave(true)} disabled={saving}>Phir bhi save kariye</button>}
-        {canSave && <button className="btn confirm" onClick={() => onSave(false)} disabled={saving}>Haan, save kariye</button>}
+        {c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty && (
+          <Button asChild variant="whatsapp"><a href={p.bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a></Button>
+        )}
+        <Button variant="outline" onClick={onCancel}>{p.readOnly ? 'Band kariye' : 'Cancel'}</Button>
+        {p.ready && p.conflicts.length > 0 && <Button variant="destructive" onClick={() => onSave(true)} disabled={saving}>Phir bhi save kariye</Button>}
+        {canSave && <Button variant="success" onClick={() => onSave(false)} disabled={saving}><Check />Haan, save kariye</Button>}
       </div>
       {canListen && !p.readOnly && (q || canSave) && (
         <div className="voice-hint"><Mic />{q ? 'Jawab bol bhi sakte hain' : '“Haan” bolkar save, “Nahi” bolkar cancel'}</div>
@@ -132,13 +185,13 @@ function Ask({ q, onAnswer }: { q: Question; onAnswer: Props['onAnswer'] }) {
         </select>
       ) : (
         <div className="choices">
-          {q.options.map((o) => <button className="choice" key={String(o.value)} onClick={() => onAnswer(q.field, o.value)}>{o.label}</button>)}
+          {q.options.map((o) => <Button variant="outline" className={CHOICE} key={String(o.value)} onClick={() => onAnswer(q.field, o.value)}>{o.label}</Button>)}
         </div>
       )}
       {typed && (
         <form className="inline-answer" onSubmit={(e) => { e.preventDefault(); if (v) onAnswer(q.field, v); }}>
           <input className="field" type={q.kind === 'number' ? 'number' : q.kind === 'date' ? 'date' : 'text'} step="any" value={v} onChange={(e) => setV(e.target.value)} aria-label={q.question} />
-          <button className="btn sm">Theek hai</button>
+          <Button>Theek hai</Button>
         </form>
       )}
     </div>

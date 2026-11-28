@@ -92,6 +92,22 @@ CREATE TABLE IF NOT EXISTS audit (
   detail TEXT
 );
 
+-- User testing: how each task on the voice screen went. Kept across demo resets,
+-- so a morning of testers adds up. 'spoken', 'typed', 'tapped' count the inputs it took.
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  actor TEXT,
+  intent TEXT,
+  outcome TEXT NOT NULL CHECK (outcome IN ('saved','answered','cancelled')),
+  spoken INTEGER NOT NULL DEFAULT 0,
+  typed INTEGER NOT NULL DEFAULT 0,
+  tapped INTEGER NOT NULL DEFAULT 0,
+  questions INTEGER NOT NULL DEFAULT 0,
+  retries INTEGER NOT NULL DEFAULT 0,
+  ms INTEGER NOT NULL DEFAULT 0,
+  undone INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
 CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
 `;
@@ -129,6 +145,6 @@ export function audit(db, actor, action, customerId, detail) {
 }
 
 export function resetDb(db) {
-  db.exec('DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence;');
+  db.exec("DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name != 'tasks';");
   bumpVersion();
 }

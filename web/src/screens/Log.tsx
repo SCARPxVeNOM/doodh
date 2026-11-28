@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
 import { addDays, fmtDate, timeAgo, utcToDate, weekday } from '../lib/format';
 import type { Activity } from '../lib/types';
 import { Avatar } from '../components/Operator';
+import { TestStats } from '../components/TestStats';
 
 // The log is read by day ("what changed yesterday?"), so entries are grouped that way.
 const istDay = (at: string) => new Date(utcToDate(at).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -42,8 +44,9 @@ export default function Log({ meta, tick, notify, refresh }: Shared) {
           <h1 className="page-title">Family log</h1>
           <p className="page-sub">Har confirm ki hui entry: kisne, kab, kya. Kuch mitaya nahi jaata.</p>
         </div>
-        <button className={`btn quiet sm${armed ? ' armed' : ''}`} onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</button>
+        <Button variant={armed ? 'destructive' : 'outline'} size="sm" onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</Button>
       </div>
+      <TestStats tick={tick} notify={notify} />
       {days.map(({ day, items }) => (
         <section key={day} className="log-day">
           <h2 className="log-date">{label(day)}<span>{items.length} {items.length === 1 ? 'entry' : 'entries'}</span></h2>

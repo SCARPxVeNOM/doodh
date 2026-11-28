@@ -1,0 +1,71 @@
+/* shadcn/ui on Tailwind v4, mapped onto the DairySathi palette in styles.css.
+   No Tailwind preflight: the app's own base styles stay in charge of everything else.
+   Layer order lets component utilities win over the app layer where both apply. */
+@layer theme, base, app, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./";
+
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) { @slot; }
+  }
+}
+
+:root {
+  --radius: 0.75rem;
+  --background: var(--milk);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--neel);
+  --primary-foreground: var(--on-neel);
+  --secondary: var(--neel-wash);
+  --secondary-foreground: var(--neel);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--paper-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--khata);
+  --success: var(--patti);
+  --border: var(--rule);
+  --input: var(--rule);
+  --ring: var(--neel-2);
+}
+
+@theme inline {
+  --font-sans: var(--font);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* The minimum of Tailwind's reset that shadcn components rely on, scoped to them. */
+@layer base {
+  [data-slot] { box-sizing: border-box; border: 0 solid var(--border); margin: 0; }
+  [data-slot]:where(button) { background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+  [data-slot]:where(button):disabled { cursor: default; }
+}

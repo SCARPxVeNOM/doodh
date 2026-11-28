@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export interface ToastMsg {
   text: string;
@@ -22,7 +23,7 @@ export function Toast({ msg, onDone }: { msg: ToastMsg | null; onDone: () => voi
       <Icon />
       <span>{msg.text}</span>
       {msg.action && (
-        <button className="toast-action" onClick={() => { msg.action!.run(); onDone(); }}>{msg.action.label}</button>
+        <Button size="sm" variant="ghost" className="ml-1.5 bg-background/20 font-bold text-current hover:bg-background/30 hover:text-current" onClick={() => { msg.action!.run(); onDone(); }}>{msg.action.label}</Button>
       )}
     </div>
   );

@@ -84,3 +84,48 @@ test('finalizing a month with no bill is refused instead of crashing', async () 
   const bad = await call(`/api/bill/${id}/finalize`, { month: 'garbage' });
   assert.equal(bad.status, 400);
 });
+
+test('"kal kitna doodh jaana hai" is answered aloud from the same list the delivery tab shows', async () => {
+  const day = await say('Kal kitna doodh jaana hai?');
+  assert.equal(day.readOnly, true);
+  assert.equal(day.delivery.date, '2026-11-29');
+  const { morning, evening } = day.delivery.totals;
+  assert.ok(day.readback.startsWith(`Kal subah ${morning} litre, ${day.delivery.morning.length} ghar. Shaam ${evening} litre, ${day.delivery.evening.length} ghar.`), day.readback);
+
+  const skip = await say('Ramesh ko kal doodh mat dena');
+  const saved = (await call('/api/commit', { command: skip.command })).data;
+  const ramesh = await say('Ramesh ko kal kitna doodh jaayega?');
+  assert.match(ramesh.readback, /^Kal Ramesh Kumar ko doodh nahi jayega, Maa ne darj kiya tha\.$/);
+  const after = await say('Kal kitna doodh jaana hai?');
+  assert.match(after.readback, /ghar band: Ramesh/);
+  await call('/api/void', { ...saved.undo, undo: true });
+});
+
+test('task counts for user testing: voice-only share, median time, undo, and they survive a demo reset', async () => {
+  await call('/api/tasks/reset', {});
+  const a = (await call('/api/tasks', { intent: 'skip', outcome: 'saved', spoken: 2, ms: 9000 })).data;
+  await call('/api/tasks', { intent: 'extra', outcome: 'saved', spoken: 1, tapped: 2, questions: 1, ms: 21000 });
+  await call('/api/tasks', { intent: 'query_delivery', outcome: 'answered', spoken: 1, ms: 5000 });
+  await call('/api/tasks', { intent: 'payment', outcome: 'cancelled', typed: 1, ms: 4000 });
+  assert.equal((await call(`/api/tasks/${a.id}/undo`, {})).status, 200);
+  assert.equal((await call('/api/tasks', { outcome: 'maybe' })).status, 400);
+  assert.equal((await call('/api/demo/reset', {})).status, 200);
+  const s = (await call('/api/tasks')).data;
+  assert.deepEqual({ total: s.total, done: s.done, cancelled: s.cancelled, voiceOnly: s.voiceOnly, median: s.medianSeconds, undone: s.undone },
+    { total: 4, done: 3, cancelled: 1, voiceOnly: 2, median: 9, undone: 1 });
+});
+
+test('"how much milk went" adds up to the same money as the bill, and an unknown name is asked about', async () => {
+  const id = await idOf('Ramesh');
+  const oct = await say('pichle mahine Ramesh ko kitna doodh gaya');
+  const bill = (await call(`/api/bill/${id}?month=2026-10`)).data.statement;
+  assert.equal(oct.sales.rows[0].amount, bill.monthCharges);
+  assert.match(oct.readback, /28\.5 litre/);
+
+  const stranger = await say('mohit ko kitna dudh becha?');
+  assert.equal(stranger.sales, undefined, 'nothing is answered for a name nobody knows');
+  assert.equal(stranger.questions[0].field, 'customer');
+  assert.match(stranger.questions[0].question, /^Mohit naam ka koi grahak nahi mila/);
+  const picked = (await call('/api/answer', { command: stranger.command, field: 'customer', value: id })).data;
+  assert.match(picked.readback, /^Is mahine \(1–28 Nov\) Ramesh Kumar ko \d+(\.\d+)? litre doodh gaya/);
+});

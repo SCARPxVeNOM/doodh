@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpenText, History, Mic, Truck, Users, WifiOff } from 'lucide-react';
+import { BookOpenText, History, Mic, MonitorSmartphone, Moon, Sun, Truck, Users, WifiOff } from 'lucide-react';
 import { api } from './lib/api';
 import { storage } from './lib/format';
 import type { Activity, Meta } from './lib/types';
+import { applyTheme, getTheme, setTheme, type Theme } from './lib/theme';
+import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Logo } from './components/Logo';
 import { OperatorBadge, OperatorDialog } from './components/Operator';
 import { Toast, type ToastMsg } from './components/Toast';
@@ -28,8 +31,9 @@ export interface Shared {
   tick: number; // bumps whenever either family phone saves something
   notify: (text: string, tone?: ToastMsg['tone'], action?: ToastMsg['action']) => void;
   refresh: () => void;
-  go: (v: View, opts?: { customerId?: number }) => void;
+  go: (v: View, opts?: { customerId?: number; date?: string }) => void;
   focusCustomer: number | null;
+  focusDate: string | null;
 }
 
 const viewFromHash = (): View => {
@@ -46,22 +50,27 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [focusCustomer, setFocusCustomer] = useState<number | null>(null);
+  const [focusDate, setFocusDate] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
+  const [theme, setThemeState] = useState<Theme>(getTheme);
+  useEffect(() => { applyTheme(theme); }, [theme]);
+  const chooseTheme = (t: Theme) => { setTheme(t); setThemeState(t); };
   const version = useRef<number | null>(null);
 
   const notify = useCallback((text: string, tone: ToastMsg['tone'] = 'ok', action?: ToastMsg['action']) => setToast({ text, tone, id: Date.now(), action }), []);
   const refresh = useCallback(() => setTick((x) => x + 1), []);
 
   // Each tab is a history entry, so the phone's Back button returns to the previous tab.
-  const go = useCallback((v: View, opts?: { customerId?: number }) => {
+  const go = useCallback((v: View, opts?: { customerId?: number; date?: string }) => {
     setFocusCustomer(opts?.customerId ?? null);
+    setFocusDate(opts?.date ?? null);
     setView(v);
     if (location.hash !== `#${v}`) history.pushState(null, '', `#${v}`);
     window.scrollTo({ top: 0 });
   }, []);
 
   useEffect(() => {
-    const sync = () => { setFocusCustomer(null); setView(viewFromHash()); };
+    const sync = () => { setFocusCustomer(null); setFocusDate(null); setView(viewFromHash()); };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
     return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
@@ -98,7 +107,7 @@ export default function App() {
   if (failed) return <div className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p className="page-sub">{failed}. Server chal raha hai, check kariye, phir page refresh kariye.</p></div>;
   if (!meta) return null;
 
-  const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, refresh };
+  const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
   const screen = {
     speak: <Speak {...shared} />,
     delivery: <Delivery {...shared} />,
@@ -115,10 +124,11 @@ export default function App() {
         </a>
         <nav className="side-nav" aria-label="Sections">
           {NAV.map(({ id, label, icon: Icon }) => (
-            <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label}</button>
+            <Button key={id} variant="ghost" className={SIDE_ITEM} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label}</Button>
           ))}
         </nav>
         <div className="side-foot">
+          <ThemeSwitch theme={theme} onChange={chooseTheme} />
           <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
           <div className={`side-status${online ? '' : ' down'}`} role="status"><i />{online ? 'Dono phone sync mein' : 'Server se sampark nahi'}</div>
         </div>
@@ -128,7 +138,19 @@ export default function App() {
         <a className="wordmark" href="#speak" onClick={(e) => { e.preventDefault(); go('speak'); }}>
           <Logo /><span className="wordmark-text">Dairy<span>Sathi</span></span>
         </a>
-        <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
+        <div className="head-tools">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            className="rounded-full text-muted-foreground"
+            onClick={() => chooseTheme(NEXT[theme])}
+            aria-label={`Rang: ${THEMES[theme].label}. Badalne ke liye dabaiye`}
+            title={THEMES[theme].label}
+          >
+            {(() => { const I = THEMES[theme].icon; return <I />; })()}
+          </Button>
+          <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
+        </div>
       </header>
 
       <main className="main">
@@ -143,7 +165,7 @@ export default function App() {
 
       <nav className="bottom-nav" aria-label="Sections">
         {NAV.map(({ id, label, icon: Icon }) => (
-          <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label === 'Family log' ? 'Log' : label}</button>
+          <Button key={id} variant="ghost" className={TAB_ITEM} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label === 'Family log' ? 'Log' : label}</Button>
         ))}
       </nav>
 
@@ -155,5 +177,31 @@ export default function App() {
       />
       <Toast msg={toast} onDone={() => setToast(null)} />
     </div>
+  );
+}
+
+const THEMES: Record<Theme, { label: string; icon: typeof Sun }> = {
+  light: { label: 'Light', icon: Sun },
+  dark: { label: 'Dark', icon: Moon },
+  auto: { label: 'Phone jaisa', icon: MonitorSmartphone },
+};
+const NEXT: Record<Theme, Theme> = { light: 'dark', dark: 'auto', auto: 'light' };
+
+// Navigation is shadcn Buttons; the active tab is marked with aria-current, which also styles it.
+const SIDE_ITEM = "h-11 w-full justify-start gap-3 px-3 text-base font-medium text-muted-foreground has-[>svg]:px-3 aria-[current=page]:bg-secondary aria-[current=page]:font-bold aria-[current=page]:text-secondary-foreground [&_svg:not([class*='size-'])]:size-5";
+const TAB_ITEM = "h-auto flex-col gap-0.5 rounded-xl px-0 pt-1.5 pb-1 text-[0.78rem] font-medium text-muted-foreground hover:bg-transparent aria-[current=page]:font-bold aria-[current=page]:text-primary [&_svg]:mt-0 [&_svg:not([class*='size-'])]:size-[22px] aria-[current=page]:[&_svg]:stroke-[2.4]";
+
+function ThemeSwitch({ theme, onChange }: { theme: Theme; onChange: (t: Theme) => void }) {
+  return (
+    <ToggleGroup type="single" variant="outline" size="sm" className="w-full" value={theme} onValueChange={(v) => v && onChange(v as Theme)} aria-label="Rang">
+      {(Object.keys(THEMES) as Theme[]).map((t) => {
+        const { label, icon: Icon } = THEMES[t];
+        return (
+          <ToggleGroupItem key={t} value={t} title={label} className="flex-1 gap-1.5">
+            <Icon />{t === 'auto' ? 'Auto' : label}
+          </ToggleGroupItem>
+        );
+      })}
+    </ToggleGroup>
   );
 }

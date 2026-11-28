@@ -1,7 +1,7 @@
 // Demo data so the app is useful the moment `docker compose up` finishes.
 // All dates are relative to "today" so the demo always has a last month to bill.
 import { openDb, resetDb, tx } from './db.js';
-import { monthOf, prevMonth, todayIST } from './dates.js';
+import { addDays, monthOf, prevMonth, todayIST } from './dates.js';
 import { fileURLToPath } from 'node:url';
 
 const CUSTOMERS = [
@@ -51,6 +51,12 @@ export function seedDemo(db, today = todayIST()) {
     // This month: Amit skipped three days, Kavita wanted evening→morning once.
     for (const n of [10, 11, 12]) if (n < day) ev.run(ids.Amit, 'skip', curDay(n), null, null, null, 'Gaon gaye', 'Amit ko 10 se 12 tak doodh mat dena', 'Bhai');
     ev.run(ids.Kavita, 'slot_change', curDay(16), null, 'morning', null, 'Shaam ko ghar par nahi', 'Kavita ko 16 ko subah dena', 'Maa');
+
+    // Coming up, so today's list and "kal kitna doodh jaana hai?" have something to say.
+    const tomorrow = addDays(today, 1);
+    ev.run(ids.Meena, 'extra', today, 0.5, null, 'paid', 'Rishtedaar aaye', 'Meena ko aaj aadha litre extra dena', 'Bhai');
+    ev.run(ids.Sunita, 'skip', tomorrow, null, null, null, 'Mayke ja rahi hain', 'Sunita ko kal doodh mat dena', 'Maa');
+    ev.run(ids.Deepak, 'extra', tomorrow, 1, null, 'paid', 'Ghar mein pooja', 'Deepak ko kal 1 litre extra dena', 'Bhai');
 
     // Payments for last month's bills: some full, some partial, some pending.
     pay.run(ids.Ramesh, curDay(3), 1567.5, 'upi', 'Ramesh ne 1567.50 UPI kiye', 'Bhai');

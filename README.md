@@ -15,6 +15,16 @@ the delivery list reflects it, and the monthly bill remembers it.
 
 ![DairySathi on a phone: voice screen, delivery list, and a customer's month calendar](docs/phone.jpg)
 
+## What the Round 2 brief asks, and where it is
+
+| The brief | In DairySathi |
+|---|---|
+| **Voice-first:** end users give it input by voice | Every job starts at the mic: changes, payments, new customers and questions. The app speaks its answer back, and the reply ("haan", "cash", "compensation", a name) is spoken too. Typing is the fallback, not the path. |
+| **One core flow that works end to end** | Say a change → hear the read-back → answer only what is missing → say "haan" → saved under your name, on both phones, in the delivery list and in the month's bill. |
+| **Something people do today by typing, tapping or filling forms** | The dairy notebook: delivery changes noted by hand, and every customer's bill rebuilt at month end and typed into WhatsApp. |
+| **Test it: a few real users finish the task unaided** | Family log → *Bolkar kitna kaam hua* counts every task on the voice screen: finished or cancelled, how many were done by voice alone, median time from first word to save, and how many were undone. |
+| **Starts with `docker compose up`, no secret keys** | No API keys, no `.env`, no paid services. Parsing and billing run inside the container. |
+
 ## Run it
 
 ```bash
@@ -54,6 +64,12 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 | "1 December se Ramesh ka rate 60 karna" | Schedules ₹60/L from 1 Dec; earlier days keep the old rate |
 | "Pooja ke yahan kal doodh nahi mila" | Records the missing milk (yesterday) and removes that day's charge |
 | "Ramesh ko aadha litre compensation diya" | Checks that skipped milk exists, then reverses only 0.5 L of the skip credit |
+| "Kal kitna doodh jaana hai?" | Answers aloud: litres and houses for each round, who is stopped, what changed. Works for one customer too ("Ramesh ko kal kitna jayega?") and opens the full list in one tap |
+| "Ramesh ko is mahine kitna doodh gaya?" | Adds up the litres and the rupees for that stretch: "is mahine", "pichhle mahine", "October mein", "is hafte", "pichhle 7 din". A whole month comes to the same money as that month's bill. Without a name it answers for everyone, with a per-customer list |
+| "Is mahine kitna paisa aaya?" | Adds up the payments received, with who paid most |
+| "Ramesh ka kal wala skip hata do" / "kal se phir se shuru karo" | Takes back stops already recorded, so the milk goes again |
+| "Suresh ko kal aadha litre kam dena" | Works it out from Suresh's usual 2 L: 1.5 L tomorrow |
+| "Mohit ko kitna doodh becha?" (not a customer) | Says "Mohit naam ka koi grahak nahi mila" and asks which customer was meant, instead of answering for everyone |
 | "Kiska payment pending hai?" | Answers with the total and the biggest due, lists everyone, with a WhatsApp reminder button each |
 | "Ramesh ki parchi bhejo" | Says what is due, shows the bill and a WhatsApp button |
 | "Naya customer naam Gopal, 1 litre subah, rate 58" | Adds the customer after confirmation |
@@ -64,6 +80,7 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 - **Milk calendar** on each customer's page: every day of the month with what actually went to the door (regular, changed, stopped, compensation, missing). Tap a day for the details. It answers "did milk go on the 13th?" without opening the bill, and it uses the same day rules the bill is built from.
 - **Khata-page bill** per month, with WhatsApp send, copy, print, and versioned "final" bills.
 - **Family log** grouped by day: who said what, when, including every cancel and undo.
+- **User-testing counts** on the Family log: each task on the voice screen is recorded with how it was done (spoken, typed or tapped inputs, questions asked, seconds taken) and whether it was saved, answered, cancelled or undone. The counts survive a demo-data reset, so a session with several testers adds up; *Ginti saaf kariye* clears them.
 - **Installable** on the home screen (web app manifest), and it shows plainly when the server can't be reached instead of failing silently.
 
 ## How it works
@@ -98,7 +115,9 @@ covered by tests (`test/ledger.test.js`) that encode the PRD rules:
 
 ## Interface
 
-The UI is a React + TypeScript app built with Vite. It is designed around the family's
+The UI is a React + TypeScript app built with Vite. Controls are [shadcn/ui](https://ui.shadcn.com)
+components (Button, ToggleGroup) on Tailwind CSS v4, themed with the app's own palette and
+sized for thumbs: 44 px buttons, large answer choices. It is designed around the family's
 own notebook: indigo ink for actions, turmeric for anything that differs from the daily
 routine, green for paid, red for dues. The monthly bill is drawn as a ruled khata page
 with handwritten figures, so it reads like the page the family already keeps. Text is set
@@ -135,12 +154,30 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (voice), Delivery, Grahak, Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          32 tests: billing rules, PRD voice examples, and API flows (undo, calendar)
+test/          48 tests: billing rules, PRD voice examples, and API flows (undo, calendar,
+               delivery questions, user-testing counts)
 ```
+
+## What it depends on
+
+| Dependency | Used for | Cost | Risk and fallback |
+|---|---|---|---|
+| Browser speech recognition (Web Speech API, `hi-IN` / `en-IN`) | Turning speech into text | Free, built into Chrome, Edge and Safari | Chrome sends audio to Google's speech service, so it needs a connection, and the browser vendor controls quality and availability. Fallback: type, or dictate into the text box with any keyboard or Wispr Flow. The parser only needs text, so the speech engine can be swapped without touching billing. |
+| Browser speech synthesis | Speaking the read-back | Free, on the device | Voice quality varies by phone. The read-back is always shown on screen too. |
+| WhatsApp `wa.me` links | Sending bills, reminders and the delivery list | Free | Needs a human tap; no WhatsApp Business API, so nothing is sent automatically. |
+| Node.js 24, SQLite (built into Node), Express | Server, storage | Free, open source | One container, one data file. |
+
+No LLM or paid API is used: the Hindi/Hinglish parser and the ledger are deterministic code, so
+money is never guessed and nothing costs per request.
 
 ## Known limits (prototype)
 
+- The voice parser is rule-based, so a phrasing nobody planned for gets "Samajh nahi aaya" and a request to say it again. It never guesses money: when a name, date or amount is unclear, it asks. It was checked against 190+ unscripted sentences (Hinglish, Devanagari, English, number words, weekdays, "2 din pehle", self-corrections like "kal, nahi nahi, parso") and the edge cases are in `test/edge.test.js`.
+- One instruction at a time: "Ramesh aur Suresh dono ko…" asks which one to save first. A routine like "har somvar" is asked about, not saved.
+- The server re-checks every command before saving it (real customer, real dates, amounts and quantities in range), whatever the browser sends.
+
 - Speech recognition quality depends on the browser (Chrome/Edge). Firefox falls back to typing.
+- Browsers only allow the mic on a secure page: `http://localhost` on the same computer, or `https`. Opening `http://<computer-ip>:3000` on a phone shows the app but the mic is blocked (the app says so). To try voice on a phone, put it behind an https tunnel.
 - The phones stay in sync by polling every 3 seconds, which is fine for a family of 2–3. There is no login yet; the operator name is chosen on each phone.
 - Saving needs a connection to the server. Entries are not queued offline yet; the app says so when the connection drops.
 - WhatsApp sharing uses `wa.me` links and needs a human tap. Reading WhatsApp messages automatically is out of scope.
