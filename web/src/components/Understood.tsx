@@ -184,7 +184,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
         </ul>
       )}
       {c.intent === 'ask_ai' && (
-        <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Yeh jawab Sarvam AI ne aapke hi record se diya hai. Har number record mein hai; zaroori ho to Grahak page par dekh lijiye.</span></p>
+        <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Yeh jawab Sarvam AI ne aapke record se banaya hai, aur galat bhi ho sakta hai. Paise ki baat ho to Grahak page par dekh lijiye.</span></p>
       )}
 
       {c.heardName && !c.customer && (

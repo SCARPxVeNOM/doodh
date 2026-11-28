@@ -223,8 +223,9 @@ instead of Roman letters, the app asks it once more; a reply that is still not R
 kaun hai?", "Kitne grahak UPI se dete hain?", "Kis kis ka rate 60 se zyada hai?"), Sarvam says so, and the
 app makes a second call with a short summary of the records: each customer's milk, rate, what is due,
 this month's milk and payments, the last payment, and the day's delivery. Sarvam answers from that summary
-in one or two sentences, for example *"Kisi bhi grahak ka rate 60 se zyada nahi hai, kyunki sabka rate ₹60,
-₹55 ya ₹58 hai."* The card says the answer came from Sarvam. Phone numbers are not sent.
+in one or two sentences, for example *"Kisi ka nahi, sabka rate 60 ya usse kam hai."* It is told to answer
+only what was asked, without reasons, because a made-up reason is where it went wrong in testing. The card
+says the answer came from Sarvam and can be wrong. Phone numbers are not sent.
 These answers are only shown and spoken: an answer cannot be saved, and every number in it must be one
 that is in the records or the question. Sarvam may look a figure up but not work one out, so an answer
 with a total it calculated itself is refused.

@@ -109,7 +109,8 @@ const ANSWER_RULES = `You answer a question from a family that runs a home milk-
 Reply in Roman Hinglish (English letters only), in one or two short sentences, the way they talk. Name the customers you mean.
 - Write every number exactly as it appears in the facts, in digits. Never add up, subtract, average or estimate. If the answer needs a figure that is not in the facts, give the names or the figures that are there instead.
 - Use only what the facts say. If they do not answer the question, reply exactly: UNKNOWN
-- Answer only; do not offer to change anything.`;
+- Answer only what was asked, in as few words as it needs. Do not explain why, do not compare, do not add other figures.
+- Do not offer to change anything.`;
 
 // Numbers written in digits: "₹1,540", "6.75 litre", "12 Nov".
 const digits = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
