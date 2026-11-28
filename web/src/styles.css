@@ -554,6 +554,15 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .type-toggle[aria-expanded='true'] { background: var(--hero-ink); color: var(--hero-a); }
 .stage .type-row { width: min(100%, 520px); }
 .stage .mic-problem { text-align: left; max-width: 520px; }
+.stage .ai-status { margin: 6px 0 0; max-width: 460px; text-align: left; }
+.stage .ai-status.on { justify-content: center; text-align: center; }
+.bolo.has-preview .stage .ai-status { display: none; } /* once a card is open, it gets the room */
+@media (max-height: 820px) and (max-width: 959px) {
+  .stage { gap: 14px; padding-block: 20px; }
+  .hero.stage .mic { width: 144px; height: 144px; }
+  .hero.stage .mic svg { width: 54px; height: 54px; }
+  .stage-live { min-height: 3.4em; margin-top: 8px; }
+}
 /* Once something was said, the card below matters more than the empty stage above it. */
 .bolo.has-preview .stage { min-height: 0; gap: 14px; padding: 18px 16px; }
 .bolo.has-preview .stage .ask, .bolo.has-preview .stage-hello { display: none; }

@@ -191,16 +191,33 @@ See `.env.example`.
 ### Sarvam AI backup (optional)
 
 The rules come first and handle most sentences on their own, for free. Only a sentence they do
-not understand goes to Sarvam AI (`sarvam-105b-conversations`), which restates it in the plain
-Hinglish the rules understand: "Rakesh ji ke ghar parso koi nahi rahega" → "Rakesh ko parso
+not understand, or one where they cannot tell which customer it is about, goes to Sarvam AI
+(`sarvam-105b-conversations`), which restates it in the plain Hinglish the rules understand: "Rakesh ji ke ghar parso koi nahi rahega" → "Rakesh ko parso
 doodh mat dena". It also accepts other Indian languages: "ഹരീഷിന് നാളെ പാൽ വേണ്ട" → "Harish ko kal
 doodh mat dena".
+
+Sarvam knows a plain form for every database action (`FORMS` in `server/ai.js`), and a test checks that each
+form is read as the right action:
+
+| Action | What was said | Sarvam's line |
+|---|---|---|
+| Add a customer | "Gopal bhaiya naye aaye hain gali mein, unko 2 litre subah ka chahiye, 60 wala" | Gopal naam ka grahak add karo, 2 litre subah, 60 rupaye litre |
+| Add a payment, extra milk, a stop | "কবিতা আজ 450 টাকা নগদ দিয়েছে" (Bengali) | Kavita ne 450 cash diye |
+| Read a bill, a phone, everyone's hisaab | "రమేష్ ఖాతా చూపించు" (Telugu) | Ramesh ka bill dikhao |
+| Change a payment, phone or name | "সুনীতার নতুন মোবাইল নম্বর 9876501234" (Bengali) | Sunita ka phone number 9876501234 hai |
+| Cancel an entry, take back the last save | "நான் இப்போது சொன்னது தவறு, அதை நீக்குங்கள்" (Tamil) | abhi wala wapas lo |
+| A customer leaves or comes back | "હરીશભાઈ શહેર છોડી ગયા, હવે દૂધ નહીં લે" (Gujarati) | Harish ne doodh lena band kar diya |
+
+With the real key, 16 such sentences (one or more per action, in Hinglish, Bengali, Gujarati, Tamil, Telugu and
+Punjabi) all came back as the right action, about 0.2 s each. If Sarvam answers in the person's own script
+instead of Roman letters, the app asks it once more; a reply that is still not Roman is not used.
 
 Sarvam never decides anything itself:
 - The rules still read the name, dates and amounts from the restated sentence, and the ledger does all the money.
 - If the restatement contains a number the person never said ("dugna doodh" → "3 litre"), it is refused.
 - The card shows "Sarvam AI ne aise samjha: …". Nothing saves without the family's "haan", and the family log keeps both the original words and the restatement.
 - If Sarvam is slow (more than 6 s), down, or out of credit, the app falls back to "samajh nahi aaya". Nothing breaks.
+- The Bolo screen says under the mic whether Sarvam AI is on. Without the key it asks for one: "Behtar nateejon ke liye Sarvam AI API key chahiye".
 
 On 21 hard sentences the rules alone could not read (casual phrasing, English, Marathi, Bengali, Tamil, Telugu,
 Gujarati, Punjabi, Kannada, Malayalam, off-topic talk), it got 16 right. It sent the other 5 back as "not understood"
@@ -225,10 +242,11 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (one mic), Grahak (with Delivery), Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          67 tests: billing rules, PRD voice examples, API flows (undo, calendar,
+test/          74 tests: billing rules, PRD voice examples, API flows (undo, calendar,
                delivery questions, user-testing counts), voice edits (cancel, undo,
                corrections, stop and restart, customer details), one-sentence new
-               customers, everyone's hisaab and receipt PDFs
+               customers, everyone's hisaab and receipt PDFs, and every database
+               action through the Sarvam backup (with a stand-in, no key needed)
 ```
 
 ## What it depends on

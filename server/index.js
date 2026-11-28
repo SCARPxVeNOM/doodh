@@ -64,14 +64,17 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     if (!text) return res.status(400).json({ error: 'Kuch boliye.' });
     const customers = customersLite();
     let cmd = parseCommand(text, { customers, today: today() });
-    // Not understood by the rules: ask Sarvam AI (if a key is set) to restate it in plain Hinglish,
-    // then read that with the same rules. The person's own words stay as the record's source.
+    // Not understood by the rules, or they could not tell which customer it is about: ask Sarvam AI
+    // (if a key is set) to restate it in plain Hinglish, then read that with the same rules. Sarvam's
+    // reading is used only when it leaves fewer questions. The person's own words stay as the source.
     let aiStatus = null;
-    if (cmd.intent === 'unknown') {
+    const gaps = (c) => (c.intent === 'unknown' ? Infinity : c.missing.length);
+    const unsure = cmd.intent === 'unknown' || (cmd.missing.includes('customer') && !cmd.candidates?.length);
+    if (unsure) {
       const r = rephrase ? await rephrase(text, { customers, today: today() }) : { status: 'off' };
       const again = r.text && !r.status ? parseCommand(r.text, { customers, today: today() }) : null;
-      if (again && again.intent !== 'unknown') cmd = { ...again, text, aiText: r.text };
-      else aiStatus = r.status || 'not-understood';
+      if (again && gaps(again) < gaps(cmd)) cmd = { ...again, text, aiText: r.text };
+      else if (cmd.intent === 'unknown') aiStatus = r.status || 'not-understood';
     }
     const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }), req);
     res.json(aiStatus ? { ...out, aiStatus } : out);

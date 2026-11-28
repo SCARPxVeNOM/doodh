@@ -146,7 +146,7 @@ const P = {
   upi: phrases(['upi', 'yupiai', 'yu pi ai', 'yupi', 'gpay', 'google pay', 'phonepe', 'phone pe', 'paytm', 'online', 'onalaain', 'onlain', 'transfer', 'account mein', 'qr', 'scan']),
   rate: phrases(['rate', 'ret', 'bhav', 'bhaav', 'daam', 'dam', 'keemat', 'kimat', 'price', 'per litre']),
   pending: phrases(['pending', 'baaki', 'baki', 'bakaya', 'bakaaya', 'udhaar', 'udhar', 'outstanding', 'due', 'kitna dena', 'kisne nahi diya', 'kiska payment', 'kis ka payment', 'balance']),
-  bill: phrases(['parchi', 'parchee', 'bill', 'hisab', 'hisaab', 'invoice', 'statement', 'receipt', 'reciept', 'rasid', 'raseed', 'rasheed', 'risit', 'riseet']),
+  bill: phrases(['parchi', 'parchee', 'bill', 'hisab', 'hisaab', 'invoice', 'statement', 'receipt', 'reciept', 'rasid', 'raseed', 'rasheed', 'risit', 'riseet', 'khata', 'khaata', 'khate', 'account', 'ledger', 'udhaar', 'udhar']),
   send: phrases(['bhej', 'bhejo', 'bhej do', 'bhejna', 'bhejiye', 'bhejdo', 'send', 'share', 'forward', 'de do', 'pahuncha do']),
   addCustomer: phrases(['naya customer', 'new customer', 'naya grahak', 'naye customer', 'naya graahak', 'add customer', 'customer add', 'customer jodo', 'grahak jodo']),
   evening: phrases(['shaam', 'sham', 'shyam', 'shyaam', 'evening', 'raat', 'sanjh', 'shamko']),
@@ -532,7 +532,8 @@ export function matchCustomer(sk, customers) {
   return { customer: { id: scored[0].id, name: scored[0].name }, candidates: [] };
 }
 
-const NEW_NAME_SKIP = new Set(['hai', 'he', 'h', 'is', 'jodo', 'joro', 'jod', 'jodna', 'jodiye', 'add', 'karo', 'kar', 'kardo', 'likho', 'naam', 'name', 'ka', 'hain',
+// Respect words are not part of a new customer's name: "Gopal bhaiya" is saved as Gopal.
+const NEW_NAME_SKIP = new Set(['ji', 'jee', 'bhaiya', 'bhaiyya', 'bhai', 'didi', 'behen', 'behan', 'aunty', 'anty', 'uncle', 'babu', 'sahab', 'saheb', 'madam', 'chacha', 'chachi', 'hai', 'he', 'h', 'is', 'jodo', 'joro', 'jod', 'jodna', 'jodiye', 'add', 'karo', 'kar', 'kardo', 'likho', 'naam', 'name', 'ka', 'hain',
   'naya', 'nayi', 'naye', 'new', 'ek', 'grahak', 'graahak', 'customer', 'kastamar', 'banao', 'bana', 'banaiye', 'do', 'dijiye', 'please', 'mera', 'hamara', 'unka', 'inka', 'wala', 'wali'].map(skel));
 const NEW_NAME_STOP = new Set(['rate', 'ret', 'fon', 'phone', 'mobile', 'number', 'nambar', 'roz', 'daily', 'litre', 'doodh'].map(skel));
 const MONEY_CAME = phrases(['aaye', 'aaye hain', 'aayi', 'aa gaye', 'aa gaya']);
@@ -676,6 +677,7 @@ function allAmounts(sk, exclude) {
 const NOT_WORD = /^(nahi|nahin|nhi|not)$/;
 const WALA = /^(vala|vali|vale)$/;
 // Words that say a saved value was wrong ("galat", "badal do"); "karo" alone is not one, "500 jama karo" is a new payment.
+const ACTUALLY = phrases(['asal mein', 'asal me', 'asli mein', 'darasal', 'actually', 'sach mein', 'sahi mein', 'sahi amount']);
 const FIX_STRONG = phrases(['badal', 'badlo', 'badle', 'badal do', 'badalke', 'badalkar', 'badal ke', 'badal kar', 'change', 'galat', 'sahi', 'theek', 'thik', 'update', 'correct']);
 
 // "Ramesh ka skip hata do", "kal se phir se shuru karo": stops already recorded are taken back.
@@ -753,10 +755,13 @@ function editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustom
     return i >= 0 && (NOT_WORD.test(sk[i + 1] || '') || sk[i + 1] === 'se' || /^(ki|ke)$/.test(sk[i + 1] || ''));
   });
 
+  // "Kavita ka 450 galat likha gaya, asal mein 500 the": a wrong amount, then the right one.
+  const wrongThenRight = amounts.length >= 2 && has(sk, ACTUALLY) && has(sk, phrases(['galat', 'galti'])) && !has(sk, P.rate) && !has(sk, MILK_TALK);
+
   // Correcting a payment: "Ramesh ka 300 wala payment 350 tha", "Ramesh ne 300 nahi 350 diye", "payment cash nahi UPI tha".
   const fixWords = has(sk, FIX_STRONG) || sk.some((w) => NOT_WORD.test(w)) || sk.some((w) => WALA.test(w));
   const modeFix = modeSaid('cash') && modeSaid('upi') && oldMode && (fixWords || has(sk, P.change));
-  if (notThis || (pay && ((fixWords && amounts.length >= 2) || modeFix))) {
+  if (notThis || wrongThenRight || (pay && ((fixWords && amounts.length >= 2) || modeFix))) {
     cmd.intent = 'fix_payment';
     if (amounts.length >= 2) {
       const old = amounts.find((a) => NOT_WORD.test(sk[a.index + a.len] || '')) || amounts.find((a) => WALA.test(sk[a.index + a.len] || '')) || amounts[0];
@@ -907,6 +912,8 @@ export function parseCommand(text, { customers = [], today }) {
 
   // 1. Who still owes money?
   if (has(sk, P.pending) && !findQuantity(sk)) {
+    // "Ramesh ka kitna baaki hai": one customer named, so their own bill is the answer.
+    if (cmd.customer && !has(sk, P.allCustomers)) { cmd.intent = 'bill'; cmd.month = billMonth(); cmd.send = false; return cmd; }
     cmd.intent = 'query_pending';
     return cmd;
   }

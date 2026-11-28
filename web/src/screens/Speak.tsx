@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Keyboard, Languages, MicOff, Mic, Square, SendHorizontal } from 'lucide-react';
+import { KeyRound, Keyboard, Languages, MicOff, Mic, Square, SendHorizontal, Sparkles } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
 import { fmtDate, storage, weekday } from '../lib/format';
@@ -259,6 +259,24 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
             <input ref={typeBox} className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
             <Button size="icon-lg" className="bg-[var(--mic-bg)] text-[var(--mic-ink)] hover:bg-[var(--mic-bg)] hover:opacity-90" aria-label="Bhejiye"><SendHorizontal /></Button>
           </form>
+        )}
+
+        {/* Whether the optional Sarvam AI backup is on. Without its key the rules alone understand Hindi and Hinglish. */}
+        {meta.ai && (
+          meta.ai.enabled ? (
+            <p className="ai-status on" role="status">
+              <Sparkles aria-hidden="true" />
+              <span><strong>Sarvam AI chalu.</strong> Alag tarah se kahi baat aur doosri Indian bhashayein bhi samajh leta hai.</span>
+            </p>
+          ) : (
+            <div className="ai-status off" role="status">
+              <KeyRound aria-hidden="true" />
+              <div>
+                <p><strong>Behtar nateejon ke liye Sarvam AI API key chahiye.</strong> Abhi sirf Hindi aur Hinglish, apne rules se.</p>
+                <p className="ai-how">For better results, add a Sarvam AI API key: <code>SARVAM_API_KEY</code> in <code>.env</code> or the host's settings.</p>
+              </div>
+            </div>
+          )
         )}
       </section>
 

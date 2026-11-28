@@ -274,7 +274,7 @@ export function readback(cmd) {
     case 'ongoing_slot': return `${who}: ${fmtDate(cmd.effective_from)} se roz ${slotHi(cmd.slot)} ko delivery.`;
     case 'rate': return `${cmd.all ? 'Common rate wale sab customers' : who}: ${fmtDate(cmd.effective_from || '')} se rate ${fmtRs(cmd.rate)}/litre. Pehle ki tareekhon par purana rate hi lagega.`;
     case 'not_received': return `${who}: ${d} ka doodh nahi mila — ${cmd.qty ? fmtQty(cmd.qty) : 'us din ki quantity'} ka charge nahi lagega (family approval ke baad).`;
-    case 'payment': return `${who} se ${fmtRs(cmd.amount)} ${cmd.mode === 'upi' ? 'UPI' : cmd.mode === 'cash' ? 'cash' : ''} mila, ${fmtDate(cmd.date)} ko.`;
+    case 'payment': return `${who} se ${fmtRs(cmd.amount)}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.`;
     case 'add_customer': {
       const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
         cmd.rate ? `rate ${fmtRs(cmd.rate)}/litre` : null, cmd.phone ? `phone ${cmd.phone}` : null, `${fmtDate(cmd.start_date)} se`].filter(Boolean);

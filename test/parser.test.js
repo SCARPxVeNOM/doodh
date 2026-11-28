@@ -105,7 +105,7 @@ test('delivery questions are answered, and need a question word so changes stay 
   assert.equal(p('रमेश को कल कितना दूध जाएगा').customer.name, 'Ramesh Kumar');
   assert.equal(p('Kal kitna doodh gaya tha?').date, '2026-11-27');
   assert.notEqual(p('Ramesh ki delivery kal se shaam ko kar do').intent, 'query_delivery');
-  assert.equal(p('Ramesh ka kitna baaki hai').intent, 'query_pending');
+  assert.equal(p('Ramesh ka kitna baaki hai').intent, 'bill', 'his own dues: not a delivery question, not the whole list');
 });
 
 test('spoken Devanagari forms: नहीं चाहिए is a skip, रेट is a rate, अगले महीने means the 1st', () => {
