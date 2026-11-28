@@ -122,8 +122,10 @@ button { cursor: pointer; }
 
 .field {
   width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper);
+  color: var(--ink); /* inside the blue mic panel the text would otherwise inherit its white */
   transition: border-color 0.15s;
 }
+.field::placeholder { color: var(--ink-3, var(--ink-2)); opacity: 1; }
 .field:focus { border-color: var(--neel); outline: none; box-shadow: 0 0 0 3px var(--neel-wash); }
 label.stack { display: grid; gap: 6px; font-size: 0.9rem; color: var(--ink-2); font-weight: 500; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

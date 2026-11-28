@@ -136,14 +136,56 @@ export function useVoice(lang: string) {
 // fires 'end'. Holding a reference and a time limit keeps hands-free listening going.
 let speaking: SpeechSynthesisUtterance | null = null;
 
+// The most natural Hindi voice on this device. The first one listed is often the oldest, most robotic
+// one (macOS "Lekha" compact); network and "natural" voices (Edge's Swara, Chrome's Google हिन्दी,
+// Apple's enhanced/premium downloads) sound far more like a person.
+let bestVoice: SpeechSynthesisVoice | null = null;
+function pickVoice(): SpeechSynthesisVoice | null {
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase() === 'hi-in');
+  // The family liked a woman's voice: Swara (Edge), Lekha (Apple), Google हिन्दी (Chrome) and the
+  // other female Hindi voices come first; male ones (Madhur, Hemant) only if nothing else exists.
+  const female = /swara|lekha|kalpana|neerja|kiyara|aditi|veena|heera|google|female/i;
+  const male = /madhur|hemant|rishi|prabhat|\bmale/i;
+  const score = (v: SpeechSynthesisVoice) =>
+    (male.test(v.name) ? -20 : 0) + (female.test(v.name) ? 6 : 0)
+    + (/natural|neural/i.test(v.name) ? 8 : 0) + (/online/i.test(v.name) ? 4 : 0) + (/premium|enhanced/i.test(v.name) ? 4 : 0)
+    + (/google/i.test(v.name) ? 3 : 0) + (v.localService ? 0 : 1);
+  return voices.sort((a, b) => score(b) - score(a))[0] || null;
+}
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  bestVoice = pickVoice();
+  speechSynthesis.addEventListener?.('voiceschanged', () => { bestVoice = pickVoice(); });
+}
+
+const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+
+// What the screen shows, said the way a person would say it: "₹4,040" is "4040 rupaye", not "rupaye
+// 4,040"; "dedh litre (1.5 L)" is just "dedh litre"; "29 Nov – 1 Dec" is "29 November se 1 December".
+export function spokenText(text: string): string {
+  return text
+    .replace(/\s*\((\d+(?:\.\d+)?)\s?L\)/g, '')
+    .replace(/₹\s?([\d,]+)(?:\.(\d{1,2}))?/g, (_m, r: string, p?: string) => `${r.replace(/,/g, '')} rupaye${p && Number(p) ? ` ${Number(p.padEnd(2, '0'))} paise` : ''}`)
+    .replace(/\/\s?(litre|L)\b/g, ' litre')
+    .replace(/(\d)\s?L\b/g, '$1 litre')
+    .replace(/½/g, 'aadha').replace(/¼/g, 'paav').replace(/¾/g, 'paune')
+    .replace(/\b(\d{1,2})\s(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_m, d: string, mo: string) => `${d} ${MONTHS[mo]}`)
+    .replace(/\s*–\s*/g, ' se ') // en dash: a range of days
+    .replace(/\s*—\s*/g, ', ')
+    .replace(/\b(\d{10})\b/g, (n) => n.split('').join(' ')) // a phone number, digit by digit
+    .replace(/[“”"()]/g, '')
+    .replace(/;/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function speak(text: string, then?: () => void) {
   if (!('speechSynthesis' in window)) { then?.(); return; }
   stopSpeaking();
-  const clean = text.replace(/₹/g, ' rupaye ').replace(/(\d)\s?L\b/g, '$1 litre').replace(/½/g, 'aadha');
+  const clean = spokenText(text);
   const u = new SpeechSynthesisUtterance(clean);
   u.lang = 'hi-IN';
-  u.rate = 1.02;
-  const voice = speechSynthesis.getVoices().find((v) => v.lang === 'hi-IN');
+  u.rate = 0.95; // a touch slower than default: calmer, easier to follow
+  const voice = bestVoice || pickVoice();
   if (voice) u.voice = voice;
   let done = false;
   // A read-back cut short (the user tapped the mic) must not trigger the follow-up listen.
