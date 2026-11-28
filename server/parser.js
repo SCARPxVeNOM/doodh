@@ -127,6 +127,7 @@ const WEEKDAY_SHORT_SKEL = new Map(WEEKDAY_SHORT.map((n, i) => [n && skel(n), i]
 const phrases = (list) => list.map((p) => p.split(/\s+/).map(skel).join(' '));
 const P = {
   skip: phrases(['mat dena', 'mat dena', 'mat do', 'na dena', 'nahi dena', 'nahin dena', 'nhi dena', 'mat bhejna', 'nahi bhejna', 'mat dalna', 'nahi chahiye', 'nahin chahiye', 'nhi chahiye', 'band', 'band karo', 'band kar do', 'skip', 'cancel', 'chhutti', 'chutti', 'bahar ja', 'nahi lenge', 'nahi lena', 'nahi liya', 'nahin liya', 'nahi liye', 'nhi liya', 'nahi chahiye tha',
+    'doodh chhod do', 'doodh chod do', 'doodh chhodna', 'doodh chhod dena', 'doodh roko', 'doodh rok do',
     'nahi jayega', 'nahin jayega', 'nahi jaega', 'nahi jaana', 'nahi bhejna hai',
     'dont give', 'do not give', 'dont send', 'do not send', 'dont deliver', 'do not deliver', 'no milk', 'stop milk', 'not needed', 'dont need', 'do not need', 'dont want']),
   // "...nahi diya": with "doodh" it is milk not delivered; with paise / "X ne" it is money not paid.
@@ -280,6 +281,33 @@ export function findAmount(sk, { exclude = [] } = {}) {
     if (HUNDRED.test(sk[i + 1] || '') && !UNIT_ML.has(sk[i + 2])) return { amount: FRACTION_SKEL.get(sk[i]) * 100, index: i, len: 2 };
   }
   return null;
+}
+
+// Every number a sentence says, in any form: "500", "paanch sau", "dedh hazaar", "aadha", "sawa do".
+// Used to check that a restated sentence did not add a number the person never said.
+const NUMBER_NEXT = new Set(['din', 'dino', 'days', 'tareekh', 'tarikh', 'tarik', 'hafte', 'hafta', 'mahine', 'ml', 'rupaye', 'rupees', 'rs', 'baje', 'aur', 'or', 'se', 'tak'].map(skel));
+export function spokenNumbers(text) {
+  const { sk } = normalise(text);
+  const val = (w) => (w === undefined ? null : /^\d+(\.\d+)?$/.test(w) ? Number(w) : NUM_SKEL.get(w) ?? FRACTION_SKEL.get(w) ?? null);
+  const out = new Set();
+  for (let i = 0; i < sk.length; i++) {
+    if (HUNDRED.test(sk[i])) out.add(100);
+    if (THOUSAND.test(sk[i])) out.add(1000);
+    const mod = MODIFIER_SKEL.get(sk[i]);
+    if (mod !== undefined && val(sk[i + 1]) !== null) out.add(val(sk[i + 1]) + mod);
+    if (mod !== undefined && UNIT_L.has(sk[i + 1])) out.add(1 + mod); // "sawa litre"
+    const v = val(sk[i]);
+    if (v === null) continue;
+    // "hata do", "kar do": "do" is a number only before a unit, "sau", "din", "tareekh"...
+    if (AMBIGUOUS_NUM.has(sk[i]) && !NUMBER_NEXT.has(sk[i + 1]) && !UNIT_L.has(sk[i + 1]) && !HUNDRED.test(sk[i + 1] || '') && !THOUSAND.test(sk[i + 1] || '')) continue;
+    out.add(v);
+    const m = HUNDRED.test(sk[i + 1] || '') ? 100 : THOUSAND.test(sk[i + 1] || '') ? 1000 : 0;
+    if (!m) continue;
+    out.add(v * m);
+    const rest = val(sk[i + 2]);
+    if (rest !== null && rest < m) out.add(v * m + rest);
+  }
+  return out;
 }
 
 /* ---------------- Dates ---------------- */

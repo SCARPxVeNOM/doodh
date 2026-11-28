@@ -86,11 +86,13 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 ## How it works
 
 ```
- mic (Web Speech API, hi-IN / en-IN)   or   typed / Wispr Flow text
+ mic (Web Speech API: hi-IN, en-IN, and 8 more Indian languages)   or   typed / Wispr Flow text
                     │
                     ▼
    Rule parser: Devanagari → Latin, Hinglish numbers, paav/aadha/dedh,
    aaj/kal/parson, "agle N din", "13 se 15 tak", fuzzy customer names
+                    │  not understood? (optional) Sarvam AI restates it in plain
+                    │  Hinglish → the same rule parser reads it again
                     ▼
    Preview + spoken read-back → questions for missing fields → conflict checks
                     │   confirm ("haan")
@@ -138,12 +140,36 @@ See `.env.example`.
 | `BUSINESS_NAME`, `UPI_ID` | Shown on bills and WhatsApp messages |
 | `SEED_DEMO` | Load demo customers on first start (default `true`) |
 | `DEMO_TODAY` | Pin "today" (YYYY-MM-DD) for a repeatable demo |
+| `SARVAM_API_KEY` | Turns on the Sarvam AI backup (below). Empty: rules only, and the app shows "Sarvam AI key set nahi hai" |
+| `AI_DAILY_LIMIT` | Most Sarvam calls per day (default 200), so a public link cannot use up the credits |
+
+`npm run sarvam:check` makes one test call with the key in `.env` (the key is never printed).
+
+### Sarvam AI backup (optional)
+
+The rules come first and handle most sentences on their own, for free. Only a sentence they do
+not understand goes to Sarvam AI (`sarvam-105b-conversations`), which restates it in the plain
+Hinglish the rules understand: "Rakesh ji ke ghar parso koi nahi rahega" → "Rakesh ko parso
+doodh mat dena". It also accepts other Indian languages: "ഹരീഷിന് നാളെ പാൽ വേണ്ട" → "Harish ko kal
+doodh mat dena".
+
+Sarvam never decides anything itself:
+- The rules still read the name, dates and amounts from the restated sentence, and the ledger does all the money.
+- If the restatement contains a number the person never said ("dugna doodh" → "3 litre"), it is refused.
+- The card shows "Sarvam AI ne aise samjha: …". Nothing saves without the family's "haan", and the family log keeps both the original words and the restatement.
+- If Sarvam is slow (more than 6 s), down, or out of credit, the app falls back to "samajh nahi aaya". Nothing breaks.
+
+On 21 hard sentences the rules alone could not read (casual phrasing, English, Marathi, Bengali, Tamil, Telugu,
+Gujarati, Punjabi, Kannada, Malayalam, off-topic talk), it got 16 right. It sent the other 5 back as "not understood"
+or asked a question. It saved nothing wrong. Each call took about 0.2 s and cost about ₹0.01.
+Results can vary a little from run to run.
 
 ## Project layout
 
 ```
 server/
   parser.js    Hindi/Hinglish/Devanagari → structured command (no network)
+  ai.js        optional Sarvam AI backup: restates sentences the rules don't understand
   actions.js   read-backs, clarifying questions, conflict checks, commits
   ledger.js    deterministic billing engine
   bill.js      parchi lines and WhatsApp text
@@ -154,7 +180,7 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (voice), Delivery, Grahak, Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          48 tests: billing rules, PRD voice examples, and API flows (undo, calendar,
+test/          51 tests: billing rules, PRD voice examples, and API flows (undo, calendar,
                delivery questions, user-testing counts)
 ```
 
@@ -165,14 +191,15 @@ test/          48 tests: billing rules, PRD voice examples, and API flows (undo,
 | Browser speech recognition (Web Speech API, `hi-IN` / `en-IN`) | Turning speech into text | Free, built into Chrome, Edge and Safari | Chrome sends audio to Google's speech service, so it needs a connection, and the browser vendor controls quality and availability. Fallback: type, or dictate into the text box with any keyboard or Wispr Flow. The parser only needs text, so the speech engine can be swapped without touching billing. |
 | Browser speech synthesis | Speaking the read-back | Free, on the device | Voice quality varies by phone. The read-back is always shown on screen too. |
 | WhatsApp `wa.me` links | Sending bills, reminders and the delivery list | Free | Needs a human tap; no WhatsApp Business API, so nothing is sent automatically. |
+| Sarvam AI chat API (`sarvam-105b-conversations`), optional | Restating sentences the rules don't understand, including other Indian languages | About ₹0.01 per call (₹10 per 1M input tokens and ₹25 per 1M output tokens, introductory pricing). New accounts get ₹100 of free credit, about 10,000 calls. Only sentences the rules miss are sent. | Paid, outside service. The sentence and customer names go to Sarvam. If the key is missing, the service is down, credits run out (402) or rate limits hit (60 requests a minute on pay-as-you-go), the app falls back to the rules alone. `AI_DAILY_LIMIT` caps the spend. |
 | Node.js 24, SQLite (built into Node), Express | Server, storage | Free, open source | One container, one data file. |
 
-No LLM or paid API is used: the Hindi/Hinglish parser and the ledger are deterministic code, so
-money is never guessed and nothing costs per request.
+The parser and the ledger are deterministic code, so money is never guessed. The only paid call is
+the optional Sarvam backup, and it can only restate a sentence; the rules and the family's "haan" decide.
 
 ## Known limits (prototype)
 
-- The voice parser is rule-based, so a phrasing nobody planned for gets "Samajh nahi aaya" and a request to say it again. It never guesses money: when a name, date or amount is unclear, it asks. It was checked against 190+ unscripted sentences (Hinglish, Devanagari, English, number words, weekdays, "2 din pehle", self-corrections like "kal, nahi nahi, parso") and the edge cases are in `test/edge.test.js`.
+- Without the Sarvam key, the voice parser is rules only, so a phrasing nobody planned for gets "Samajh nahi aaya" and a request to say it again. Other Indian languages need the key. The read-back is always in Hinglish. It never guesses money: when a name, date or amount is unclear, it asks. It was checked against 190+ unscripted sentences (Hinglish, Devanagari, English, number words, weekdays, "2 din pehle", self-corrections like "kal, nahi nahi, parso") and the edge cases are in `test/edge.test.js`.
 - One instruction at a time: "Ramesh aur Suresh dono ko…" asks which one to save first. A routine like "har somvar" is asked about, not saved.
 - The server re-checks every command before saving it (real customer, real dates, amounts and quantities in range), whatever the browser sends.
 

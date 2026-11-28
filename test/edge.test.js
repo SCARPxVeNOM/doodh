@@ -121,3 +121,80 @@ test('"is mahine kitna paisa aaya" adds up the payments', async () => {
   assert.equal(p1.sales.received, paid);
   assert.match(p1.readback, /^Is mahine \(1–28 Nov\) ₹/);
 });
+
+/* ---- Sarvam AI backup, with a stand-in for Sarvam (no key, no network) ---- */
+import { createRephraser } from '../server/ai.js';
+
+const fakeSarvam = (answers) => {
+  const calls = [];
+  return {
+    calls,
+    chat: { completions: async (req) => {
+      const said = req.messages.at(-1).content;
+      calls.push(said);
+      if (answers[said] instanceof Error) throw answers[said];
+      return { choices: [{ message: { content: answers[said] ?? 'UNKNOWN' } }], usage: { prompt_tokens: 900, completion_tokens: 10 } };
+    } },
+  };
+};
+
+test('without a key the backup is off and the app says so', async () => {
+  assert.equal(createRephraser({ apiKey: '' }), null);
+  const app = createApp(db, { rephrase: null }).listen(0);
+  await new Promise((r) => app.once('listening', r));
+  const at = `http://127.0.0.1:${app.address().port}`;
+  const meta = await (await fetch(`${at}/api/meta`)).json();
+  assert.equal(meta.ai.enabled, false);
+  const p1 = await (await fetch(`${at}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'aaj mausam accha hai' }) })).json();
+  assert.equal(p1.command.intent, 'unknown');
+  assert.equal(p1.aiStatus, 'off');
+  app.close();
+});
+
+test('Sarvam restates, the rules decide, and an added number is refused', async () => {
+  const client = fakeSarvam({
+    'Rakesh ji ke ghar parso koi nahi rahega': 'Rakesh ko parso doodh mat dena',
+    'सुरेशने पाचशे रुपये रोख दिले': 'Suresh ne 500 cash diye', // "पाचशे" is not a number the rules can check
+    'Amit ko kal se dugna doodh dena': 'Amit ko kal se roz 3 litre dena', // made-up quantity
+    'Pooja ke ghar kuch gadbad hai': new Error('timeout'),
+  });
+  const app = createApp(db, { rephrase: createRephraser({ client }) }).listen(0);
+  await new Promise((r) => app.once('listening', r));
+  const parse = async (text) => (await fetch(`http://127.0.0.1:${app.address().port}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })).json();
+
+  const ok = await parse('Rakesh ji ke ghar parso koi nahi rahega');
+  assert.equal(ok.command.intent, 'skip');
+  assert.deepEqual(ok.command.dates, ['2026-11-30']);
+  assert.equal(ok.command.text, 'Rakesh ji ke ghar parso koi nahi rahega', 'the record keeps what was said');
+  assert.equal(ok.command.aiText, 'Rakesh ko parso doodh mat dena');
+
+  for (const t of ['सुरेशने पाचशे रुपये रोख दिले', 'Amit ko kal se dugna doodh dena']) {
+    const p1 = await parse(t);
+    assert.equal(p1.command.intent, 'unknown', t);
+    assert.equal(p1.aiStatus, 'not-understood', t);
+  }
+  assert.equal((await parse('Pooja ke ghar kuch gadbad hai')).aiStatus, 'unavailable');
+
+  // The rules come first: a sentence they understand never reaches Sarvam.
+  const before = client.calls.length;
+  await parse('Ramesh ko kal doodh mat dena');
+  assert.equal(client.calls.length, before);
+  app.close();
+});
+
+test('the daily limit stops calls to Sarvam', async () => {
+  const client = fakeSarvam({});
+  const rephrase = createRephraser({ client, dailyLimit: 2 });
+  for (const t of ['a', 'b', 'c']) await rephrase(t, { today: '2026-11-28' });
+  assert.equal(client.calls.length, 2);
+  assert.equal((await rephrase('d', { today: '2026-11-28' })).status, 'unavailable');
+  await rephrase('e', { today: '2026-11-29' });
+  assert.equal(client.calls.length, 3, 'a new day resets the count');
+});
+
+test('"Sahi hai?" in other Indian languages', () => {
+  for (const t of ['बरोबर', 'होय', 'হ্যাঁ', 'ஆமா', 'అవును', 'હા', 'ಹೌದು', 'അതെ', 'ਹਾਂ ਜੀ']) assert.equal(yesNo(t), 'yes', t);
+  for (const t of ['नाही', 'না', 'வேண்டாம்', 'వద్దు', 'ના', 'ಬೇಡ', 'വേണ്ട', 'ਨਹੀਂ']) assert.equal(yesNo(t), 'no', t);
+  // A "but" or a longer reply is a correction, never a yes.
+  for (const t of ['हो पण उद्या', 'ஆமா ஆனால் நாளை', 'అవును కానీ రేపు', 'Ramesh ko parso se band karna ho']) assert.equal(yesNo(t), null, t);
+});

@@ -254,6 +254,7 @@ export function validate(db, cmd, today) {
     default:
   }
   cmd.text = typeof cmd.text === 'string' ? cmd.text.slice(0, 600) : null;
+  cmd.aiText = typeof cmd.aiText === 'string' ? cmd.aiText.slice(0, 200) : undefined;
   return null;
 }
 
@@ -266,7 +267,8 @@ export function commit(db, cmd, actor, { force = false, today }) {
 
   const insEvent = db.prepare('INSERT INTO events (customer_id, type, date, qty, slot, purpose, note, source_text, recorded_by) VALUES (?,?,?,?,?,?,?,?,?)');
   const cid = cmd.customer?.id;
-  const src = cmd.text || null;
+  // The family log shows what was said and, when Sarvam AI restated it, what it was read as.
+  const src = cmd.text ? (cmd.aiText ? `${cmd.text} (Sarvam AI: ${cmd.aiText})` : cmd.text) : null;
   const note = readback(cmd);
   // IDs of what this save created, so the family can undo a misheard command straight away.
   const undo = { events: [], payments: [] };

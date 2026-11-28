@@ -29,7 +29,7 @@ const MSG = {
   network: 'Awaaz pehchanne ki service se jud nahi paaye. Net check kariye. Brave ya Arc mein yeh nahi chalta, Chrome ya Edge kholiye.',
   service: 'Mic theek hai, par browser ki speech service band hai. Chrome ya Edge mein kholiye, ya neeche likhiye.',
   noSpeech: 'Kuch sunai nahi diya. Mic dabakar thoda paas se boliye.',
-  language: 'Yeh bhasha is browser mein nahi chalti. Upar Hinglish chuniye.',
+  language: 'Yeh bhasha is browser mein nahi chalti. Mic ke paas bhasha mein हिंदी ya Hinglish chuniye.',
   failed: 'Mic shuru nahi hua. Page refresh karke dobara dabaiye, ya neeche likhiye.',
 };
 

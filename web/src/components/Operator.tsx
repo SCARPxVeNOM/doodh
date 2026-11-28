@@ -15,6 +15,19 @@ export function OperatorBadge({ name, onClick }: { name: string; onClick: () => 
   );
 }
 
+// The sidebar's version: who is using this phone, with a hint that it can be changed.
+export function OperatorCard({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <Button variant="outline" className="h-auto w-full min-w-0 justify-start gap-3 rounded-2xl px-3 py-2.5 text-left whitespace-normal" onClick={onClick} aria-label={`Aap ${name || 'kaun'} ke naam se likh rahe hain. Badalne ke liye dabaiye`}>
+      <Avatar name={name} />
+      <span className="grid flex-1 leading-tight">
+        <strong className="text-base">{name || 'Kaun?'}</strong>
+        <small className="text-[0.8rem] font-normal text-muted-foreground">Is phone par likh rahe hain</small>
+      </span>
+    </Button>
+  );
+}
+
 // Every saved change carries the name of who said it, so the family can see who changed what.
 export function OperatorDialog({ open, current, onPick, onClose }: { open: boolean; current: string; onPick: (n: string) => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);

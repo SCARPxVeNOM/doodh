@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { MicOff, Mic, Square, SendHorizontal } from 'lucide-react';
+import { CalendarDays, KeyRound, Languages, MicOff, Mic, Square, SendHorizontal, Sparkles, Truck } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
 import { fmtDate, storage, weekday } from '../lib/format';
@@ -9,20 +9,38 @@ import type { CommitResult, DeliveryDay, Preview } from '../lib/types';
 import { Understood } from '../components/Understood';
 import { DayGlance } from '../components/DayGlance';
 import { useTaskLog } from '../lib/tasks';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { CustomersPanel, LogPanel, Overview } from '../components/HomePanels';
 
 const SAY_LIKE = [
   'Ramesh ko agle 3 din doodh mat dena',
-  'Suresh ko 13 tareekh ko do litre extra diya',
   'Amit ne 1000 cash diye',
   'Kal kitna doodh jaana hai?',
   'Kiska payment pending hai?',
-  '1 December se Ramesh ka rate 60 karna',
   'रमेश को आधा लीटर कंपनसेशन दिया',
 ];
 
-export default function Speak({ meta, tick, notify, refresh, go }: Shared) {
-  const [lang, setLang] = useState(storage.get('lang') || 'hi-IN');
+// Speech recognition languages. Hindi and English are read by the app's own rules;
+// the others reach it through the optional Sarvam AI backup, so they need its key.
+const LANGS: { code: string; label: string; needsAi?: boolean }[] = [
+  { code: 'hi-IN', label: 'हिंदी' },
+  { code: 'en-IN', label: 'Hinglish / English' },
+  { code: 'mr-IN', label: 'मराठी', needsAi: true },
+  { code: 'bn-IN', label: 'বাংলা', needsAi: true },
+  { code: 'ta-IN', label: 'தமிழ்', needsAi: true },
+  { code: 'te-IN', label: 'తెలుగు', needsAi: true },
+  { code: 'gu-IN', label: 'ગુજરાતી', needsAi: true },
+  { code: 'kn-IN', label: 'ಕನ್ನಡ', needsAi: true },
+  { code: 'ml-IN', label: 'മലയാളം', needsAi: true },
+  { code: 'pa-IN', label: 'ਪੰਜਾਬੀ', needsAi: true },
+];
+
+export default function Speak({ meta, operator, tick, notify, refresh, go }: Shared) {
+  const aiOn = Boolean(meta.ai?.enabled);
+  const [lang, setLang] = useState(() => {
+    const saved = storage.get('lang') || 'hi-IN';
+    // A language that needs Sarvam AI falls back to Hindi when the key is not set.
+    return LANGS.some((l) => l.code === saved && (!l.needsAi || aiOn)) ? saved : 'hi-IN';
+  });
   const voice = useVoice(lang);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [typed, setTyped] = useState('');
@@ -157,82 +175,124 @@ export default function Speak({ meta, tick, notify, refresh, go }: Shared) {
 
   const setLanguage = (l: string) => { setLang(l); storage.set('lang', l); };
 
+  const hello = operator && operator !== 'Family' ? `Namaste, ${operator}` : 'Namaste';
+  const listening = voice.state === 'listening' || voice.state === 'starting';
+
   return (
-    <>
-      <div className="speak-top">
+    <div className="home">
+      <header className="home-head">
         <div>
-          <div className="dateline">{weekday(meta.today)}, {fmtDate(meta.today)}</div>
-          <h1 className="ask">Boliye, kya badalna hai?</h1>
+          <p className="hello">{hello}</p>
+          <p className="page-sub">Jo badalna hai, bol dijiye. Neeche aaj ka poora hisaab hai.</p>
         </div>
+        <div className="date-chip">
+          <CalendarDays aria-hidden="true" />
+          <span><strong>{fmtDate(meta.today)} {meta.today.slice(0, 4)}</strong><small>{weekday(meta.today)}</small></span>
+        </div>
+      </header>
 
-        <div className="voice-row">
-          <button
-            className="mic"
-            data-state={voice.error && voice.state === 'idle' ? 'problem' : voice.state}
-            onClick={onMic}
-            aria-label={voice.state === 'listening' || voice.state === 'starting' ? 'Sunna band kariye' : 'Mic dabakar boliye'}
-          >
-            {voice.state === 'listening' ? <Square fill="currentColor" /> : voice.error && voice.state === 'idle' ? <MicOff /> : <Mic />}
-          </button>
-          <div className="voice-copy">
-            {voice.state === 'listening' && <div className="bars" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
-            <div className={`live${voice.interim ? '' : ' placeholder'}`} aria-live="polite">
-              {voice.interim
-                || (voice.state === 'listening' ? 'Sun raha hoon… boliye'
-                  : voice.state === 'starting' ? (slowStart ? 'Chrome mic ki permission maang raha hai. Upar “Allow” dabaiye.' : 'Mic khul raha hai…')
-                    : voice.error ? '' : 'Mic dabaiye aur waise hi boliye jaise ghar mein bolte hain.')}
+      <div className="dash">
+        <section className="hero" aria-labelledby="ask-title">
+          <p className="hero-hello">{hello}. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
+          <h1 className="ask" id="ask-title">Boliye, kya badalna hai?</h1>
+
+          <div className="voice-row">
+            <button
+              className="mic"
+              data-state={voice.error && voice.state === 'idle' ? 'problem' : voice.state}
+              onClick={onMic}
+              aria-label={listening ? 'Sunna band kariye' : 'Mic dabakar boliye'}
+            >
+              {voice.state === 'listening' ? <Square fill="currentColor" /> : voice.error && voice.state === 'idle' ? <MicOff /> : <Mic />}
+            </button>
+            <div className="voice-copy">
+              {voice.state === 'listening' && <div className="bars" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
+              <div className={`live${voice.interim ? '' : ' placeholder'}`} aria-live="polite">
+                {voice.interim
+                  || (voice.state === 'listening' ? 'Sun raha hoon… boliye'
+                    : voice.state === 'starting' ? (slowStart ? 'Chrome mic ki permission maang raha hai. Upar “Allow” dabaiye.' : 'Mic khul raha hai…')
+                      : voice.error ? '' : 'Mic dabaiye aur waise hi boliye jaise ghar mein bolte hain.')}
+              </div>
+              <label className="lang-pick">
+                <Languages aria-hidden="true" />
+                <span className="sr-only">Bolne ki bhasha</span>
+                <select value={lang} onChange={(e) => setLanguage(e.target.value)}>
+                  {LANGS.map((l) => (
+                    <option key={l.code} value={l.code} disabled={l.needsAi && !aiOn}>
+                      {l.label}{l.needsAi && !aiOn ? ' (AI key chahiye)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            <ToggleGroup type="single" variant="outline" size="sm" className="mt-3" value={lang} onValueChange={(v) => v && setLanguage(v)} aria-label="Bolne ki bhasha">
-              <ToggleGroupItem value="hi-IN" className="px-3.5">हिंदी</ToggleGroupItem>
-              <ToggleGroupItem value="en-IN" className="px-3.5">Hinglish</ToggleGroupItem>
-            </ToggleGroup>
           </div>
-        </div>
 
-        {voice.error && voice.state === 'idle' && (
-          <div className="mic-problem" role="alert">
-            <MicOff />
-            <div>
-              <p>{voice.error}</p>
-              <Button variant="outline" size="sm" onClick={() => { voice.setError(null); typeBox.current?.focus(); }}>Likhkar bhejiye</Button>
+          {voice.error && voice.state === 'idle' && (
+            <div className="mic-problem" role="alert">
+              <MicOff />
+              <div>
+                <p>{voice.error}</p>
+                <Button variant="outline" size="sm" onClick={() => { voice.setError(null); typeBox.current?.focus(); }}>Likhkar bhejiye</Button>
+              </div>
             </div>
+          )}
+
+          <form className="type-row" onSubmit={onType}>
+            <input ref={typeBox} className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
+            <Button size="icon-lg" className="bg-[var(--mic-bg)] text-[var(--mic-ink)] hover:bg-[var(--mic-bg)] hover:opacity-90" aria-label="Bhejiye"><SendHorizontal /></Button>
+          </form>
+
+          {meta.ai && (
+            meta.ai.enabled ? (
+              <p className="ai-status on" role="status">
+                <Sparkles aria-hidden="true" />
+                <span><strong>Sarvam AI backup chalu.</strong> Jo baat rules na samjhein, Sarvam AI samjhata hai. Doosri bhashayein bhi. Save aap hi ki “haan” se hota hai.</span>
+              </p>
+            ) : (
+              <p className="ai-status" role="status">
+                <KeyRound aria-hidden="true" />
+                <span><strong>Sarvam AI key set nahi hai.</strong> App sirf rules se samjhega, Hindi aur Hinglish mein. Chalu karne ke liye <code>SARVAM_API_KEY</code> .env mein daaliye.</span>
+              </p>
+            )
+          )}
+
+          {!preview && (
+            <div className="say-like">
+              <p>Aise bol sakte hain</p>
+              <ul>
+                {SAY_LIKE.map((t) => (
+                  <li key={t}>
+                    <button type="button" onClick={() => { handsFree.current = false; task.input('tapped'); send(t); }}>“{t}”</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+
+        {preview && (
+          <div className="dash-full">
+            <Understood
+              preview={preview}
+              onAnswer={(f, v) => { task.input('tapped'); answer(f, v); }}
+              onSave={(force) => { task.input('tapped'); save(force); }}
+              onCancel={() => { task.end('cancelled'); clear(); }}
+              onOpenDelivery={(d) => { clear(); go('delivery', { date: d }); }} today={meta.today} saving={saving} />
           </div>
         )}
 
-        <form className="type-row" onSubmit={onType}>
-          <input ref={typeBox} className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
-          <Button size="icon-lg" aria-label="Bhejiye"><SendHorizontal /></Button>
-        </form>
+        <section className="panel today-panel" aria-labelledby="today-title">
+          <div className="panel-head">
+            <h2 className="h2" id="today-title"><Truck aria-hidden="true" />Aaj ki delivery</h2>
+            <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('delivery', { date: meta.today })}>Poori list</Button>
+          </div>
+          {day ? <DayGlance day={day} when="aaj" /> : <p className="muted">List aa rahi hai…</p>}
+        </section>
+
+        <Overview tick={tick} go={go} />
+        <CustomersPanel tick={tick} go={go} />
+        <LogPanel tick={tick} go={go} />
       </div>
-
-      {preview && <Understood
-          preview={preview}
-          onAnswer={(f, v) => { task.input('tapped'); answer(f, v); }}
-          onSave={(force) => { task.input('tapped'); save(force); }}
-          onCancel={() => { task.end('cancelled'); clear(); }}
-          onOpenDelivery={(d) => { clear(); go('delivery', { date: d }); }} today={meta.today} saving={saving} />}
-
-      {!preview && (
-        <section style={{ marginBottom: 32 }}>
-          <h2 className="h2">Aise bol sakte hain</h2>
-          <ul className="say-like">
-            {SAY_LIKE.map((s) => (
-              <li key={s}>
-                <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 px-2 py-2 text-left text-base font-normal whitespace-normal hover:bg-transparent hover:text-primary" onClick={() => { handsFree.current = false; task.input('tapped'); send(s); }}>
-                  <span aria-hidden="true" className="-mb-2 text-[1.4rem] leading-none font-bold text-primary">“</span>{s}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {day && (
-        <section aria-label="Aaj ki delivery">
-          <h2 className="h2" style={{ marginBottom: 10 }}>Aaj ki delivery</h2>
-          <DayGlance day={day} when="aaj" />
-        </section>
-      )}
-    </>
+    </div>
   );
 }

@@ -2,12 +2,13 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
-import { todayIST, monthOf, monthEnd, eachDay } from './dates.js';
+import { todayIST, monthOf, monthEnd, eachDay, addDays } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
 import { preview, applyAnswer, commit, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { seedDemo } from './seed.js';
+import { createRephraser } from './ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -31,7 +32,7 @@ export function taskSummary(rows) {
   };
 }
 
-export function createApp(db) {
+export function createApp(db, { rephrase = createRephraser() } = {}) {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
   app.use(express.static(path.join(__dirname, '..', 'dist')));
@@ -47,6 +48,7 @@ export function createApp(db) {
   app.get('/api/meta', (_req, res) => res.json({
     today: today(), version: getVersion(),
     business: process.env.BUSINESS_NAME || 'DairySathi Doodh Seva',
+    ai: { enabled: Boolean(rephrase), provider: 'Sarvam AI', model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
   }));
   app.get('/api/version', (_req, res) => res.json({ version: getVersion() }));
 
@@ -56,8 +58,18 @@ export function createApp(db) {
     const text = String(req.body.text || '').trim().slice(0, 500);
     if (!text) return res.status(400).json({ error: 'Kuch boliye.' });
     const customers = customersLite();
-    const cmd = parseCommand(text, { customers, today: today() });
-    res.json(withReadOnlyData(preview(db, cmd, customers, today())));
+    let cmd = parseCommand(text, { customers, today: today() });
+    // Not understood by the rules: ask Sarvam AI (if a key is set) to restate it in plain Hinglish,
+    // then read that with the same rules. The person's own words stay as the record's source.
+    let aiStatus = null;
+    if (cmd.intent === 'unknown') {
+      const r = rephrase ? await rephrase(text, { customers, today: today() }) : { status: 'off' };
+      const again = r.text && !r.status ? parseCommand(r.text, { customers, today: today() }) : null;
+      if (again && again.intent !== 'unknown') cmd = { ...again, text, aiText: r.text };
+      else aiStatus = r.status || 'not-understood';
+    }
+    const out = withReadOnlyData(preview(db, cmd, customers, today()));
+    res.json(aiStatus ? { ...out, aiStatus } : out);
   }));
 
   app.post('/api/answer', wrap((req, res) => {
@@ -246,6 +258,31 @@ export function createApp(db) {
       return { ...p, reminder: text, waLink: p.phone ? waLink(p.phone, text) : null };
     });
   }
+
+  // The numbers on the home dashboard, all from the same ledger as the bills. Nothing estimated.
+  app.get('/api/summary', wrap((req, res) => {
+    const t = today();
+    const n = Math.min(62, Math.max(2, Number(req.query.days) || 7));
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const days = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const date = addDays(t, -i);
+      const rep = salesReport(db, { from: date, to: date, today: t });
+      days.push({ date, litres: r2(rep.litres), amount: r2(rep.amount), received: r2(rep.received) });
+    }
+    const month = salesReport(db, { from: `${monthOf(t)}-01`, to: t, today: t });
+    const pend = pendingList(db, t);
+    const counts = db.prepare('SELECT count(*) total, sum(active) active FROM customers').get();
+    res.json({
+      today: t,
+      milk: { today: days.at(-1).litres, yesterday: days.at(-2).litres },
+      money: { today: days.at(-1).amount, yesterday: days.at(-2).amount },
+      days,
+      month: { from: `${monthOf(t)}-01`, to: t, litres: r2(month.litres), amount: r2(month.amount), received: r2(month.received) },
+      pending: { total: r2(pend.reduce((s, p) => s + p.due, 0)), customers: pend.length },
+      customers: { total: counts.total, active: counts.active || 0 },
+    });
+  }));
 
   app.get('/api/pending', wrap((_req, res) => {
     const list = pendingWithReminders();

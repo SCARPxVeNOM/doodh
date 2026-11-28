@@ -7,7 +7,7 @@ import { applyTheme, getTheme, setTheme, type Theme } from './lib/theme';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Logo } from './components/Logo';
-import { OperatorBadge, OperatorDialog } from './components/Operator';
+import { OperatorBadge, OperatorCard, OperatorDialog } from './components/Operator';
 import { Toast, type ToastMsg } from './components/Toast';
 import Speak from './screens/Speak';
 import Delivery from './screens/Delivery';
@@ -129,7 +129,7 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <ThemeSwitch theme={theme} onChange={chooseTheme} />
-          <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
+          <OperatorCard name={operator} onClick={() => setAskWho(true)} />
           <div className={`side-status${online ? '' : ' down'}`} role="status"><i />{online ? 'Dono phone sync mein' : 'Server se sampark nahi'}</div>
         </div>
       </aside>
@@ -153,7 +153,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main">
+      <main className={view === 'speak' ? 'main wide' : 'main'}>
         {!online && (
           <div className="offline-bar" role="alert">
             <WifiOff />
@@ -188,7 +188,7 @@ const THEMES: Record<Theme, { label: string; icon: typeof Sun }> = {
 const NEXT: Record<Theme, Theme> = { light: 'dark', dark: 'auto', auto: 'light' };
 
 // Navigation is shadcn Buttons; the active tab is marked with aria-current, which also styles it.
-const SIDE_ITEM = "h-11 w-full justify-start gap-3 px-3 text-base font-medium text-muted-foreground has-[>svg]:px-3 aria-[current=page]:bg-secondary aria-[current=page]:font-bold aria-[current=page]:text-secondary-foreground [&_svg:not([class*='size-'])]:size-5";
+const SIDE_ITEM = "h-12 w-full justify-start gap-3 rounded-xl px-3.5 text-base font-medium text-muted-foreground has-[>svg]:px-3.5 aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-[0_8px_20px_-10px_var(--neel)] aria-[current=page]:hover:bg-primary aria-[current=page]:hover:text-primary-foreground [&_svg:not([class*='size-'])]:size-5";
 const TAB_ITEM = "h-auto flex-col gap-0.5 rounded-xl px-0 pt-1.5 pb-1 text-[0.78rem] font-medium text-muted-foreground hover:bg-transparent aria-[current=page]:font-bold aria-[current=page]:text-primary [&_svg]:mt-0 [&_svg:not([class*='size-'])]:size-[22px] aria-[current=page]:[&_svg]:stroke-[2.4]";
 
 function ThemeSwitch({ theme, onChange }: { theme: Theme; onChange: (t: Theme) => void }) {

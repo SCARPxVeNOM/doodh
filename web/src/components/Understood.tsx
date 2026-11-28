@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  CalendarOff, CalendarCheck, Check, CircleAlert, Send, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
+  CalendarOff, CalendarCheck, Check, CircleAlert, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, UserPlus, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -26,6 +26,13 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   query_delivery: { label: 'Delivery', icon: Truck },
   resume: { label: 'Doodh phir se shuru', icon: CalendarCheck },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
+};
+
+// Why the Sarvam AI backup could not help with a sentence the rules missed.
+const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
+  off: 'Sarvam AI key set nahi hai, isliye sirf rules se samjhne ki koshish ki.',
+  unavailable: 'Sarvam AI abhi nahi mila. Dobara boliye ya likhiye.',
+  'not-understood': 'Sarvam AI bhi nahi samajh paaya. Dusre shabdon mein boliye.',
 };
 
 // Answers to a question: outline buttons that warm to turmeric, the colour for "differs from routine".
@@ -78,6 +85,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
       <div className="sheet-kind"><Icon />{label}</div>
       <p className="readback">{p.readback}</p>
       {c.text && <p className="heard">Aapne kaha: “{c.text}”</p>}
+      {c.aiText && <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Sarvam AI ne aise samjha: “{c.aiText}”. Read-back dhyan se suniye.</span></p>}
 
       {list.length > 0 && (
         <dl className="facts">
@@ -105,6 +113,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
       {c.intent === 'unknown' && (
         <p className="muted">Grahak ka naam, tareekh aur kya karna hai, teeno boliye. Jaise: “Ramesh ko agle 3 din doodh mat dena”.</p>
       )}
+      {c.intent === 'unknown' && p.aiStatus && <p className="muted ai-note">{AI_NOTE[p.aiStatus]}</p>}
       {c.intent === 'bill' && p.bill && <div style={{ marginTop: 8 }}><Khata bill={p.bill} /></div>}
       {c.intent === 'query_pending' && p.pending && (
         p.pending.length ? (

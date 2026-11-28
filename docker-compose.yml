@@ -9,6 +9,9 @@ services:
       UPI_ID: ${UPI_ID:-}
       SEED_DEMO: ${SEED_DEMO:-true}
       DEMO_TODAY: ${DEMO_TODAY:-}
+      # Optional: Sarvam AI backup for sentences the rules don't understand. Empty = rules only.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-200}
     volumes:
       - dairysathi-data:/data
     restart: unless-stopped

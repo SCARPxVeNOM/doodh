@@ -32,6 +32,8 @@ export interface Command {
   several?: boolean;
   qtyDelta?: number;
   baseQty?: number;
+  /** Set when the rules missed the sentence and Sarvam AI restated it in Hinglish the rules understood. */
+  aiText?: string;
 }
 
 export interface Question {
@@ -73,6 +75,8 @@ export interface Preview {
   pending?: PendingRow[];
   delivery?: DeliveryDay;
   sales?: SalesReport;
+  /** Only when the intent is still unknown: why the Sarvam AI backup did not help. */
+  aiStatus?: 'off' | 'unavailable' | 'not-understood';
 }
 
 export interface SalesRow { id: number; name: string; litres: number; amount: number; days: number; offDays: number; received: number }
@@ -121,7 +125,20 @@ export interface CustomerDetail {
 
 export interface Activity { id: number; at: string; actor?: string; action: string; customer_name?: string; detail?: { text?: string; forced?: boolean } }
 
-export interface Meta { today: string; version: number; business: string }
+// GET /api/summary: the home dashboard's numbers, from the same ledger as the bills.
+export interface SummaryDay { date: string; litres: number; amount: number; received: number }
+export interface Summary {
+  today: string;
+  milk: { today: number; yesterday: number };
+  money: { today: number; yesterday: number };
+  days: SummaryDay[];
+  month: { from: string; to: string; litres: number; amount: number; received: number };
+  pending: { total: number; customers: number };
+  customers: { total: number; active: number };
+}
+
+export interface AiInfo { enabled: boolean; provider: string; model: string | null }
+export interface Meta { today: string; version: number; business: string; ai?: AiInfo }
 
 export interface TaskRow {
   id: number; at: string; actor?: string; intent: Intent; outcome: 'saved' | 'answered' | 'cancelled';
