@@ -1,103 +1,75 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { BadgeCheck, Copy, Printer, Send } from 'lucide-react';
+import { Mic, ReceiptText, Send } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtMonth, rs } from '../lib/format';
+import { fmtDate, fmtMonth, rs } from '../lib/format';
+import type { MonthBills } from '../lib/types';
+import { Overview } from '../components/HomePanels';
+import { MonthBillsList, SendAll } from '../components/Receipts';
 
 const prevMonth = (m: string) => {
   const [y, mo] = m.split('-').map(Number);
   return new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7);
 };
-import type { Bill, CustomerSummary, PendingRow } from '../lib/types';
-import { Khata } from '../components/Khata';
 
-export default function Accounts({ meta, tick, notify, focusCustomer, refresh }: Shared) {
-  const [people, setPeople] = useState<CustomerSummary[]>([]);
-  const [cid, setCid] = useState<number | null>(focusCustomer);
+// The whole dairy's money: today's numbers, the month for every customer, and their receipts.
+// One customer's bill line by line is on their own page under Grahak.
+export default function Accounts({ meta, tick, go }: Shared) {
   const [month, setMonth] = useState(meta.today.slice(0, 7));
-  const [full, setFull] = useState(false);
-  const [bill, setBill] = useState<Bill | null>(null);
-  const [pending, setPending] = useState<{ total: number; list: PendingRow[] } | null>(null);
+  const [bills, setBills] = useState<MonthBills | null>(null);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    api<CustomerSummary[]>('/api/customers').then((l) => { setPeople(l); setCid((c) => c ?? l[0]?.id ?? null); });
-    api<{ total: number; list: PendingRow[] }>('/api/pending').then(setPending);
-  }, [tick]);
-
-  useEffect(() => {
-    if (!cid) return;
     let live = true;
-    api<Bill>(`/api/bill/${cid}?month=${month}${full ? '&full=1' : ''}`).then((b) => { if (live) setBill(b); });
+    api<MonthBills>(`/api/bills?month=${month}`).then((b) => { if (live) setBills(b); }).catch(() => {});
     return () => { live = false; };
-  }, [cid, month, full, tick]);
+  }, [month, tick]);
 
-  // Every month this customer has a bill for, newest first.
-  const start = people.find((p) => p.id === cid)?.start_date.slice(0, 7) || meta.today.slice(0, 7);
   const months: string[] = [];
-  for (let m = meta.today.slice(0, 7); m >= start && months.length < 36; m = prevMonth(m)) months.push(m);
-  if (!months.includes(month)) months.push(month);
-
-  async function finalize() {
-    try {
-      const r = await api<{ version: number }>(`/api/bill/${cid}/finalize`, { method: 'POST', body: { month } });
-      notify(`Bill final ho gaya (version ${r.version})`);
-      refresh();
-    } catch (e) { notify((e as Error).message, 'error'); }
-  }
-  async function copy() {
-    try { await navigator.clipboard.writeText(bill!.whatsapp); notify('Bill ka message copy ho gaya'); }
-    catch { notify('Copy nahi hua. Text select karke copy kariye.', 'error'); }
-  }
+  for (let m = meta.today.slice(0, 7); months.length < 12; m = prevMonth(m)) months.push(m);
+  const t = bills?.totals;
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1 className="page-title">Hisaab</h1>
-          <p className="page-sub">Har grahak ka mahine ka bill, dated entries se banta hai.</p>
+          <p className="page-sub">Poori dairy ka hisaab. Kisi grahak ka naam dabakar uska bill dekhiye.</p>
         </div>
       </div>
 
-      <div className="bill-controls no-print">
-        <select className="field" value={cid ?? ''} onChange={(e) => setCid(Number(e.target.value))} aria-label="Grahak">
-          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <select className="field" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mahina">
-          {months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
-        </select>
-      </div>
-      <label className="check no-print"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />Poore mahine ka bill (baaki dinon ki regular delivery maan kar)</label>
-
-      {bill && <Khata bill={bill} />}
-      {bill && !bill.empty && (
-        <div className="bill-actions no-print">
-          {bill.customer.phone && <Button asChild variant="whatsapp"><a href={bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a></Button>}
-          <Button variant="outline" onClick={copy}><Copy />Copy</Button>
-          <Button variant="outline" onClick={() => window.print()}><Printer />Print ya PDF</Button>
-          <Button variant="outline" onClick={finalize}><BadgeCheck />Final kariye</Button>
+      <section className="panel" aria-labelledby="bills-title">
+        <div className="panel-head">
+          <h2 className="h2" id="bills-title"><ReceiptText aria-hidden="true" />Sabka hisaab</h2>
+          <select className="field month-pick" value={month} onChange={(e) => { setMonth(e.target.value); setSending(false); }} aria-label="Mahina">
+            {months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+          </select>
         </div>
-      )}
+        {bills && t && (t.customers ? (
+          <>
+            <p className="panel-sub">{bills.partial ? `${fmtDate(bills.through)} tak` : 'Poora mahina'}, {t.customers} grahak{t.sent ? `. ${t.sent} ko receipt bheji ja chuki hai` : ''}.</p>
+            <dl className="facts month-facts">
+              <div><dt>Doodh ka</dt><dd className="num">{rs(t.charges)}</dd></div>
+              <div><dt>Payment aaye</dt><dd className="num">{rs(t.paid)}</dd></div>
+              <div><dt>Kul baaki</dt><dd className="num due">{rs(t.due)}</dd></div>
+            </dl>
+            {sending
+              ? <SendAll bills={bills} onClose={() => setSending(false)} />
+              : <MonthBillsList bills={bills} onOpen={(id) => go('customers', { customerId: id })} />}
+            {!sending && bills.list.some((r) => r.waLink) && (
+              <div className="bill-actions">
+                <Button variant="whatsapp" onClick={() => setSending(true)}><Send />Sabko receipt bhejiye</Button>
+              </div>
+            )}
+            <p className="voice-hint"><Mic />Bolkar bhi: “Sabka hisaab kar do”, “Sabko receipt bhej do”, “Ramesh ko receipt bhej do”.</p>
+          </>
+        ) : <p className="muted">{fmtMonth(month)} ka koi hisaab nahi hai.</p>)}
+      </section>
 
-      {pending && (
-        <section className="no-print" style={{ marginTop: 40 }}>
-          <h2 className="h2">Kiska paisa baaki hai</h2>
-          <div className="dues-total">
-            <span className="muted">{pending.list[0] ? `${fmtMonth(pending.list[0].lastMonth)} tak ka kul baaki` : 'Sab clear'}</span>
-            <span className="num">{rs(pending.total)}</span>
-          </div>
-          <ul className="dues">
-            {pending.list.map((p) => (
-              <li key={p.id}>
-                <div><strong>{p.name}</strong><div className="faint small">Is mahine ab tak {rs(p.running)}</div></div>
-                <span className="num">{rs(p.due)}</span>
-                {p.waLink ? <Button asChild variant="whatsapp" size="sm"><a href={p.waLink} target="_blank" rel="noopener">Yaad dilaiye</a></Button> : <span />}
-              </li>
-            ))}
-          </ul>
-          {pending.list.length === 0 && <p className="muted">Pichhle mahine tak sabka paisa aa gaya hai.</p>}
-        </section>
-      )}
+      <div className="section-gap overview-stack">
+        <Overview tick={tick} go={go} here />
+      </div>
     </>
   );
 }

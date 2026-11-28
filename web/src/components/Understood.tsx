@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Wallet, HelpCircle,
@@ -7,6 +7,7 @@ import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLab
 import type { Command, Intent, Preview, Question } from '../lib/types';
 import { Khata } from './Khata';
 import { DayGlance } from './DayGlance';
+import { MonthBillsList, ReceiptButtons, SendAll } from './Receipts';
 import { canListen } from '../lib/speech';
 
 export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
@@ -22,6 +23,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   payment: { label: 'Payment mila', icon: Wallet },
   add_customer: { label: 'Naya grahak', icon: UserPlus },
   bill: { label: 'Bill', icon: ReceiptText },
+  bill_all: { label: 'Sabka hisaab', icon: ReceiptText },
   query_pending: { label: 'Kiska paisa baaki hai', icon: IndianRupee },
   query_delivery: { label: 'Delivery', icon: Truck },
   resume: { label: 'Doodh phir se shuru', icon: CalendarCheck },
@@ -101,6 +103,10 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
   const q = p.questions.find((x) => !x.soft) || p.questions[0];
   const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
   const list = facts(c);
+  // "Sabko receipt bhej do" opens the one-by-one sending straight away; "haan" to the question does too.
+  const [sending, setSending] = useState(Boolean(c.send));
+  useEffect(() => { if (c.send) setSending(true); }, [c.send]);
+  const mb = c.intent === 'bill_all' && p.bills && p.bills.list.length ? p.bills : null;
 
   return (
     <section className="sheet" aria-live="polite" aria-label="Maine yeh samjha">
@@ -137,6 +143,17 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
       )}
       {c.intent === 'unknown' && p.aiStatus && <p className="muted ai-note">{AI_NOTE[p.aiStatus]}</p>}
       {c.intent === 'bill' && p.bill && <div style={{ marginTop: 8 }}><Khata bill={p.bill} /></div>}
+      {mb && (
+        <>
+          <dl className="facts">
+            <div><dt>Grahak</dt><dd>{mb.totals.customers}</dd></div>
+            <div><dt>Doodh ka</dt><dd>{rs(mb.totals.charges)}</dd></div>
+            <div><dt>Payment aaye</dt><dd>{rs(mb.totals.paid)}</dd></div>
+            <div><dt>Kul baaki</dt><dd>{rs(mb.totals.due)}</dd></div>
+          </dl>
+          {sending ? <SendAll bills={mb} onClose={onCancel} /> : <MonthBillsList bills={mb} />}
+        </>
+      )}
       {c.intent === 'query_pending' && p.pending && (
         p.pending.length ? (
           <ul className="dues">
@@ -189,8 +206,12 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
         {c.intent === 'query_delivery' && p.delivery && (
           <Button variant="outline" onClick={() => onOpenDelivery(p.delivery!.date)}><Truck />Poori list kholiye</Button>
         )}
-        {c.intent === 'bill' && p.bill?.customer.phone && !p.bill.empty && (
-          <Button asChild variant="whatsapp"><a href={p.bill.waLink} target="_blank" rel="noopener"><Send />WhatsApp par bhejiye</a></Button>
+        {c.intent === 'bill' && p.bill && !p.bill.empty && (
+          <ReceiptButtons customerId={p.bill.customer.id} month={p.bill.month} name={p.bill.customer.name}
+            waLink={p.bill.customer.phone ? p.bill.waLink : null} receiptUrl={p.bill.receiptUrl} receiptFile={p.bill.receiptFile} />
+        )}
+        {mb && !sending && mb.list.some((r) => r.waLink) && (
+          <Button variant="whatsapp" onClick={() => setSending(true)}><Send />Sabko receipt bhejiye</Button>
         )}
         <Button variant="outline" onClick={onCancel}>{p.readOnly ? 'Band kariye' : SAVE_LABEL[c.intent] ? 'Nahi, rehne do' : 'Cancel'}</Button>
         {p.ready && p.conflicts.length > 0 && <Button variant="destructive" onClick={() => onSave(true)} disabled={saving}>Phir bhi save kariye</Button>}

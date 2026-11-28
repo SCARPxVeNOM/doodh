@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, CalendarClock, MessageCircle, Phone, Plus, ReceiptText, Search, X } from 'lucide-react';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { ArrowLeft, BadgeCheck, CalendarClock, MessageCircle, Phone, Plus, Printer, Search, Truck, Users, X } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtDate, fmtDateSpan, qtyLabel, rs, slotLabel } from '../lib/format';
-import type { CustomerDetail, CustomerSummary, LedgerEvent } from '../lib/types';
+import { fmtDate, fmtDateSpan, fmtMonth, qtyLabel, rs, slotLabel } from '../lib/format';
+import type { Bill, CustomerDetail, CustomerSummary, LedgerEvent } from '../lib/types';
 import { MilkCalendar } from '../components/MilkCalendar';
+import { Khata } from '../components/Khata';
+import { ReceiptButtons } from '../components/Receipts';
+import Delivery from './Delivery';
 
 // A record's cancel stays quiet until hovered; the first tap arms it, the second cancels.
 const CANCEL = 'text-muted-foreground hover:bg-[var(--khata-wash)] hover:text-destructive';
 
-export default function Customers(props: Shared) {
-  const { tick, focusCustomer } = props;
+// Grahak has two parts: the customers, and today's delivery round for those same customers.
+const PART = 'h-11 gap-2 text-[0.98rem] font-semibold [&_svg:not([class*=size-])]:size-[18px]';
+
+export default function Customers(props: Shared & { tab: 'list' | 'delivery' }) {
+  const { tick, focusCustomer, tab, go } = props;
   const [list, setList] = useState<CustomerSummary[]>([]);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<number | null>(focusCustomer);
@@ -22,6 +29,26 @@ export default function Customers(props: Shared) {
   if (open) return <Profile id={open} onBack={() => setOpen(null)} {...props} />;
 
   const shown = list.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const parts = (
+    <ToggleGroup type="single" variant="outline" className="mb-4 grid w-full grid-cols-2" value={tab} onValueChange={(v) => v && go(v === 'delivery' ? 'delivery' : 'customers')} aria-label="Grahak ya delivery">
+      <ToggleGroupItem value="list" className={PART}><Users />Sab grahak</ToggleGroupItem>
+      <ToggleGroupItem value="delivery" className={PART}><Truck />Delivery</ToggleGroupItem>
+    </ToggleGroup>
+  );
+  if (tab === 'delivery') {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Grahak</h1>
+            <p className="page-sub">Kisko kitna doodh dena hai, sab badlaav ke saath. Naam dabakar us grahak ka poora hisaab.</p>
+          </div>
+        </div>
+        {parts}
+        <Delivery {...props} embedded onOpenCustomer={(id) => setOpen(id)} />
+      </>
+    );
+  }
   return (
     <>
       <div className="page-head">
@@ -31,6 +58,7 @@ export default function Customers(props: Shared) {
         </div>
         <Button onClick={() => setAdding(true)}><Plus />Naya grahak</Button>
       </div>
+      {parts}
       <div className="search">
         <Search />
         <input className="field" placeholder="Naam se dhoondhiye" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Grahak dhoondhiye" />
@@ -84,7 +112,7 @@ const describe = (g: EventGroup) => {
   return bits.join(', ');
 };
 
-function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id: number; onBack: () => void }) {
+function Profile({ id, onBack, tick, notify, meta, refresh }: Shared & { id: number; onBack: () => void }) {
   const [d, setD] = useState<CustomerDetail | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
 
@@ -124,7 +152,6 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
         </div>
       </div>
       <div className="profile-actions">
-        <Button onClick={() => go('accounts', { customerId: id })}><ReceiptText />Bill dekhiye</Button>
         {tel && <Button asChild variant="outline"><a href={`tel:${tel}`}><Phone />Call</a></Button>}
         {tel && <Button asChild variant="outline"><a href={`https://wa.me/${tel.length === 10 ? `91${tel}` : tel}`} target="_blank" rel="noopener"><MessageCircle />WhatsApp</a></Button>}
       </div>
@@ -138,7 +165,11 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
         <div className="upcoming"><CalendarClock />Aage: {s.upcoming.map((u) => `${fmtDate(u.date)} se ${u.text}`).join('; ')}</div>
       )}
 
+      <h2 className="h2 section-gap">Delivery</h2>
+      <p className="muted small" style={{ margin: '-6px 0 10px' }}>Har din kitna doodh gaya. Din dabakar poori baat dekhiye.</p>
       <MilkCalendar id={id} today={meta.today} tick={tick} />
+
+      <CustomerBill id={id} start={s.start_date} {...{ meta, tick, notify, refresh }} />
 
       <h2 className="h2 section-gap">Badlaav</h2>
       <ul className="timeline">
@@ -194,6 +225,54 @@ function Profile({ id, onBack, tick, notify, go, meta, refresh }: Shared & { id:
   );
 }
 
+const prevMonth = (m: string) => {
+  const [y, mo] = m.split('-').map(Number);
+  return new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7);
+};
+
+/* This customer's hisaab: the month's bill on a khata page, and the receipt to send. */
+function CustomerBill({ id, start, meta, tick, notify, refresh }: Pick<Shared, 'meta' | 'tick' | 'notify' | 'refresh'> & { id: number; start: string }) {
+  const [month, setMonth] = useState(meta.today.slice(0, 7));
+  const [bill, setBill] = useState<Bill | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<Bill>(`/api/bill/${id}?month=${month}`).then((b) => { if (live) setBill(b); });
+    return () => { live = false; };
+  }, [id, month, tick]);
+
+  const months: string[] = [];
+  for (let m = meta.today.slice(0, 7); m >= start.slice(0, 7) && months.length < 24; m = prevMonth(m)) months.push(m);
+
+  async function finalize() {
+    try {
+      const r = await api<{ version: number }>(`/api/bill/${id}/finalize`, { method: 'POST', body: { month } });
+      notify(`Bill final ho gaya (version ${r.version})`);
+      refresh();
+    } catch (e) { notify((e as Error).message, 'error'); }
+  }
+
+  return (
+    <section aria-labelledby="hisaab-title">
+      <div className="section-gap bill-title">
+        <h2 className="h2" id="hisaab-title">Hisaab</h2>
+        <select className="field" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mahina">
+          {months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+        </select>
+      </div>
+      {bill && <Khata bill={bill} />}
+      {bill && !bill.empty && (
+        <div className="bill-actions no-print">
+          <ReceiptButtons customerId={id} month={month} name={bill.customer.name} waLink={bill.customer.phone ? bill.waLink : null}
+            receiptUrl={bill.receiptUrl} receiptFile={bill.receiptFile} onSent={() => notify('Receipt bhejne ke liye WhatsApp khul raha hai')} />
+          <Button variant="outline" onClick={() => window.print()}><Printer />Print</Button>
+          <Button variant="outline" onClick={finalize}><BadgeCheck />Final kariye</Button>
+        </div>
+      )}
+      {bill?.sentAt && <p className="muted small no-print">Is mahine ki receipt bheji ja chuki hai.</p>}
+    </section>
+  );
+}
+
 function AddCustomer({ open, onClose, onAdded, notify, meta }: Shared & { open: boolean; onClose: () => void; onAdded: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
@@ -218,7 +297,7 @@ function AddCustomer({ open, onClose, onAdded, notify, meta }: Shared & { open: 
       <form className="dialog-body" onSubmit={submit}>
         <div>
           <h2 id="add-title">Naya grahak</h2>
-          <p className="muted small" style={{ margin: '6px 0 0' }}>Bolkar bhi jod sakte hain: “Naya customer naam Gopal, 1 litre subah, rate 58”.</p>
+          <p className="muted small" style={{ margin: '6px 0 0' }}>Bolkar bhi jod sakte hain: “Grahak add karo naam Gopal, 1 litre subah, 58 rupaye litre”.</p>
         </div>
         <label className="stack">Naam<input className="field" name="name" required autoFocus /></label>
         <label className="stack">Phone<input className="field" name="phone" inputMode="numeric" pattern="[0-9]{10}" placeholder="10 ank" /></label>

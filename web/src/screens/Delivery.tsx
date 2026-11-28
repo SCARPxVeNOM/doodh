@@ -26,7 +26,7 @@ function shareText(day: DeliveryDay, slot: Slot, rel: string) {
 // Morning/evening: two large halves, the chosen one filled with ink.
 const SLOT = 'h-auto flex-col items-start gap-0 px-4 py-3 text-left font-normal [&_svg:not([class*=size-])]:size-4';
 
-export default function Delivery({ meta, tick, focusDate }: Shared) {
+export default function Delivery({ meta, tick, focusDate, embedded = false, onOpenCustomer }: Shared & { embedded?: boolean; onOpenCustomer?: (id: number) => void }) {
   const [date, setDate] = useState(focusDate || meta.today);
   const [slot, setSlot] = useState<Slot>('morning');
   const [day, setDay] = useState<DeliveryDay | null>(null);
@@ -40,11 +40,13 @@ export default function Delivery({ meta, tick, focusDate }: Shared) {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Delivery list</h1>
-          <p className="page-sub">Kisko kitna doodh dena hai, sab badlaav ke saath.</p>
-        </div>
+      <div className={embedded ? 'page-head day-row' : 'page-head'}>
+        {!embedded && (
+          <div>
+            <h1 className="page-title">Delivery list</h1>
+            <p className="page-sub">Kisko kitna doodh dena hai, sab badlaav ke saath.</p>
+          </div>
+        )}
         <div className="day-picker">
           <Button variant="outline" size="icon" className="text-muted-foreground" onClick={() => setDate(shift(date, -1))} aria-label="Pichhla din"><ChevronLeft /></Button>
           <Button
@@ -71,7 +73,7 @@ export default function Delivery({ meta, tick, focusDate }: Shared) {
       </ToggleGroup>
 
       {day && (list.length ? (
-        <ul className="route">{list.map((i) => <Row key={i.id} i={i} />)}</ul>
+        <ul className="route">{list.map((i) => <Row key={i.id} i={i} onOpen={onOpenCustomer} />)}</ul>
       ) : <div className="route empty-state">Is samay koi delivery nahi hai.</div>)}
 
       {day && list.length > 0 && (
@@ -84,20 +86,22 @@ export default function Delivery({ meta, tick, focusDate }: Shared) {
       {off.length > 0 && (
         <>
           <h2 className="h2 section-gap">Is din doodh nahi jayega</h2>
-          <ul className="route off">{off.map((i) => <Row key={i.id} i={i} off />)}</ul>
+          <ul className="route off">{off.map((i) => <Row key={i.id} i={i} off onOpen={onOpenCustomer} />)}</ul>
         </>
       )}
     </>
   );
 }
 
-function Row({ i, off = false }: { i: DeliveryItem; off?: boolean }) {
+function Row({ i, off = false, onOpen }: { i: DeliveryItem; off?: boolean; onOpen?: (id: number) => void }) {
   const changed = !off && (i.qty !== i.regularQty || i.extras.length > 0 || i.slot !== i.regularSlot);
   return (
     <li>
       <span className={`q num${changed ? ' changed' : ''}`}>{off ? '0' : qtyLabel(i.total)}</span>
       <div>
-        <div className="who-name">{i.name}</div>
+        {onOpen
+          ? <button type="button" className="who-name who-link" onClick={() => onOpen(i.id)}>{i.name}</button>
+          : <div className="who-name">{i.name}</div>}
         {off && <div className="faint small">Skip{i.skipBy ? `, ${i.skipBy} ne darj kiya` : ''}</div>}
         {!off && i.tags.map((t) => <div key={t} className={`why${/compensation/.test(t) ? ' comp' : ''}`}>{t}</div>)}
         {!off && i.notReceived && <div className="why missing">Shikayat: doodh nahi mila</div>}

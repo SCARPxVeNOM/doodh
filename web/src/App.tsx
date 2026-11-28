@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpenText, History, Mic, MonitorSmartphone, Moon, Sun, Truck, Users, WifiOff } from 'lucide-react';
+import { BookOpenText, History, Mic, MonitorSmartphone, Moon, Sun, Users, WifiOff } from 'lucide-react';
 import { api } from './lib/api';
 import { storage } from './lib/format';
 import type { Activity, Meta } from './lib/types';
@@ -10,20 +10,21 @@ import { Logo } from './components/Logo';
 import { OperatorBadge, OperatorCard, OperatorDialog } from './components/Operator';
 import { Toast, type ToastMsg } from './components/Toast';
 import Speak from './screens/Speak';
-import Delivery from './screens/Delivery';
 import Customers from './screens/Customers';
 import Accounts from './screens/Accounts';
 import Log from './screens/Log';
 
 export type View = 'speak' | 'delivery' | 'customers' | 'accounts' | 'log';
 
+// Delivery lives inside Grahak: same customers, today's round.
 const NAV: { id: View; label: string; icon: typeof Mic }[] = [
   { id: 'speak', label: 'Bolo', icon: Mic },
-  { id: 'delivery', label: 'Delivery', icon: Truck },
   { id: 'customers', label: 'Grahak', icon: Users },
   { id: 'accounts', label: 'Hisaab', icon: BookOpenText },
   { id: 'log', label: 'Family log', icon: History },
 ];
+const VIEWS: View[] = ['speak', 'delivery', 'customers', 'accounts', 'log'];
+const tabOf = (v: View): View => (v === 'delivery' ? 'customers' : v);
 
 export interface Shared {
   meta: Meta;
@@ -38,7 +39,7 @@ export interface Shared {
 
 const viewFromHash = (): View => {
   const h = location.hash.replace('#', '') as View;
-  return NAV.some((n) => n.id === h) ? h : 'speak';
+  return VIEWS.includes(h) ? h : 'speak';
 };
 
 export default function App() {
@@ -110,8 +111,8 @@ export default function App() {
   const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
   const screen = {
     speak: <Speak {...shared} />,
-    delivery: <Delivery {...shared} />,
-    customers: <Customers {...shared} />,
+    delivery: <Customers key="delivery" {...shared} tab="delivery" />,
+    customers: <Customers key={`c${focusCustomer ?? ''}`} {...shared} tab="list" />,
     accounts: <Accounts {...shared} />,
     log: <Log {...shared} />,
   }[view];
@@ -124,7 +125,7 @@ export default function App() {
         </a>
         <nav className="side-nav" aria-label="Sections">
           {NAV.map(({ id, label, icon: Icon }) => (
-            <Button key={id} variant="ghost" className={SIDE_ITEM} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label}</Button>
+            <Button key={id} variant="ghost" className={SIDE_ITEM} aria-current={tabOf(view) === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label}</Button>
           ))}
         </nav>
         <div className="side-foot">
@@ -153,7 +154,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={view === 'speak' ? 'main wide' : 'main'}>
+      <main className="main">
         {!online && (
           <div className="offline-bar" role="alert">
             <WifiOff />
@@ -165,7 +166,7 @@ export default function App() {
 
       <nav className="bottom-nav" aria-label="Sections">
         {NAV.map(({ id, label, icon: Icon }) => (
-          <Button key={id} variant="ghost" className={TAB_ITEM} aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label === 'Family log' ? 'Log' : label}</Button>
+          <Button key={id} variant="ghost" className={TAB_ITEM} aria-current={tabOf(view) === id ? 'page' : undefined} onClick={() => go(id)}><Icon />{label === 'Family log' ? 'Log' : label}</Button>
         ))}
       </nav>
 

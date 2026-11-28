@@ -275,8 +275,13 @@ export function readback(cmd) {
     case 'rate': return `${cmd.all ? 'Common rate wale sab customers' : who}: ${fmtDate(cmd.effective_from || '')} se rate ${fmtRs(cmd.rate)}/litre. Pehle ki tareekhon par purana rate hi lagega.`;
     case 'not_received': return `${who}: ${d} ka doodh nahi mila — ${cmd.qty ? fmtQty(cmd.qty) : 'us din ki quantity'} ka charge nahi lagega (family approval ke baad).`;
     case 'payment': return `${who} se ${fmtRs(cmd.amount)} ${cmd.mode === 'upi' ? 'UPI' : cmd.mode === 'cash' ? 'cash' : ''} mila, ${fmtDate(cmd.date)} ko.`;
-    case 'add_customer': return `Naya customer ${cmd.name || '—'}: roz ${fmtQty(cmd.qty)} ${cmd.slot ? slotHi(cmd.slot) : ''}, rate ${cmd.rate ? fmtRs(cmd.rate) : '—'}/litre, ${fmtDate(cmd.start_date)} se.`;
+    case 'add_customer': {
+      const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
+        cmd.rate ? `rate ${fmtRs(cmd.rate)}/litre` : null, cmd.phone ? `phone ${cmd.phone}` : null, `${fmtDate(cmd.start_date)} se`].filter(Boolean);
+      return `Naya grahak ${cmd.name || ''}: ${parts.join(', ')}.`.replace(/ {2,}/g, ' ');
+    }
     case 'bill': return `${who} ka ${fmtMonth(cmd.month)} ka bill (parchi) bana rahe hain.`;
+    case 'bill_all': return `Sab grahakon ka ${fmtMonth(cmd.month)} ka hisaab bana rahe hain.`;
     case 'query_pending': return 'Kiska payment baaki hai, dekh rahe hain.';
     case 'query_delivery': return cmd.from ? `${fmtSpan(cmd.from, cmd.to)} ka doodh jod rahe hain.` : `${fmtDate(cmd.date)} ki delivery dekh rahe hain.`;
     case 'cancel': return `${who}: yeh cancel hoga — ${(cmd.lines || []).join('; ') || '—'}. Record mitega nahi, "cancelled" likha rahega.`;
@@ -295,6 +300,13 @@ export function readback(cmd) {
 function checks(db, cmd, today) {
   const warnings = [];
   const conflicts = [];
+  if (cmd.intent === 'add_customer' && cmd.name) {
+    // Two customers with one name make every later "Ramu ko ..." ambiguous: say so before adding.
+    const first = String(cmd.name).trim().split(/\s+/)[0].toLowerCase();
+    const same = db.prepare('SELECT name FROM customers WHERE active = 1').all()
+      .filter((c) => c.name.toLowerCase() === String(cmd.name).trim().toLowerCase() || c.name.toLowerCase().split(/\s+/)[0] === first);
+    if (same.length) conflicts.push({ message: `${same.map((c) => c.name).join(', ')} naam ka grahak pehle se hai. Kya yeh koi naya grahak hai? Pehchaan ke liye poora naam boliye, jaise "${cmd.name} Yadav".` });
+  }
   if (!cmd.customer?.id) return { warnings, conflicts };
   const ctx = loadCustomerContext(db, cmd.customer.id);
   const evs = (date) => ctx.byDate.get(date) || [];
@@ -366,7 +378,7 @@ export function preview(db, cmd, customers, today, opts = {}) {
   if (ready && cmd.intent === 'restart' && !cmd.stopFrom) return info(`${name} ka doodh band nahi hai, roz jaata hai.`);
   if (ready && cmd.intent === 'update_customer' && cmd.oldValue != null && cmd.oldValue === (cmd.field === 'phone' ? cmd.phone : cmd.name)) return info(`${name} ka ${cmd.field === 'phone' ? 'phone number' : 'naam'} pehle se yahi hai.`);
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
-  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: ['bill', 'query_pending', 'query_delivery', 'query_customer'].includes(cmd.intent) };
+  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: ['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer'].includes(cmd.intent) };
 }
 
 function notFound(cmd) {

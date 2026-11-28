@@ -2,11 +2,12 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
-import { todayIST, monthOf, monthEnd, eachDay, addDays } from './dates.js';
+import { todayIST, monthOf, monthEnd, eachDay, addDays, fmtMonth, fmtDate } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
+import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
+import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
 import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
 
@@ -34,12 +35,16 @@ export function taskSummary(rows) {
 
 export function createApp(db, { rephrase = createRephraser() } = {}) {
   const app = express();
+  app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
   app.use(express.static(path.join(__dirname, '..', 'dist')));
 
   const actor = (req) => String(req.get('x-operator') || 'Family').slice(0, 40);
   const customersLite = () => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
   const today = () => todayIST();
+  // Where receipt links point. PUBLIC_URL wins, so a phone outside the house can open them.
+  const origin = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const business = () => process.env.BUSINESS_NAME || 'DairySathi Doodh Seva';
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
   };
@@ -68,7 +73,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       if (again && again.intent !== 'unknown') cmd = { ...again, text, aiText: r.text };
       else aiStatus = r.status || 'not-understood';
     }
-    const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }));
+    const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }), req);
     res.json(aiStatus ? { ...out, aiStatus } : out);
   }));
 
@@ -81,10 +86,10 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     if (spoken != null) {
       const q = (preview(db, command, customers, today(), opts).questions || []).find((x) => x.field === field);
       value = transliterateName(field, spoken, () => resolveSpoken(field, spoken, { customers, today: today(), options: q?.options || [] }));
-      if (value == null) return res.json({ ...withReadOnlyData(preview(db, command, customers, today(), opts)), unresolved: spoken });
+      if (value == null) return res.json({ ...withReadOnlyData(preview(db, command, customers, today(), opts), req), unresolved: spoken });
     }
     const cmd = applyAnswer(command, field, value, customers, today());
-    res.json(withReadOnlyData(preview(db, cmd, customers, today(), opts)));
+    res.json(withReadOnlyData(preview(db, cmd, customers, today(), opts), req));
   }));
 
   app.post('/api/commit', wrap((req, res) => {
@@ -94,7 +99,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   }));
 
   // Bills, "who owes" and "how much milk goes out" are read-only: answer them straight away.
-  function withReadOnlyData(p) {
+  function withReadOnlyData(p, req) {
     const cmd = p.command;
     if (cmd.intent === 'query_pending') {
       p.pending = pendingWithReminders();
@@ -111,8 +116,13 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       }
     }
     if (cmd.intent === 'bill' && cmd.customer) {
-      p.bill = buildBill(cmd.customer.id, cmd.month);
+      p.bill = buildBill(cmd.customer.id, cmd.month, false, req);
       if (p.bill && !p.bill.empty) p.readback = billReadback(p.bill.customer.name, p.bill.statement);
+    }
+    // "Sabka hisaab kar do", "sabko receipt bhej do": every customer's bill for the month.
+    if (cmd.intent === 'bill_all') {
+      p.bills = billsFor(cmd.month, req);
+      p.readback = billsReadback(p.bills);
     }
     return p;
   }
@@ -221,26 +231,101 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
 
   /* ---- Bills ---- */
 
-  function buildBill(id, month, full = false) {
+  function buildBill(id, month, full = false, req = null) {
     const ctx = loadCustomerContext(db, id);
     if (!ctx) return null;
     const through = full ? monthEnd(month) : (monthEnd(month) < today() ? monthEnd(month) : today());
     const st = statementFor(ctx, month, through);
     if (!st) return { customer: ctx.customer, month, empty: true };
-    const text = whatsappText(ctx.customer, st);
+    // The receipt PDF link carries the bill as it is now, so what was sent stays what was sent.
+    const receipt = receiptData(ctx.customer, st, { business: business(), upiId: process.env.UPI_ID, today: today() });
+    const receiptUrl = req ? `${origin(req)}/api/r/${encodeReceipt(receipt)}` : null;
+    const text = whatsappText(ctx.customer, st) + (receiptUrl ? `\n\nReceipt (PDF): ${receiptUrl}` : '');
     const versions = db.prepare('SELECT version, closing, finalized_by, created_at FROM bills WHERE customer_id=? AND month=? ORDER BY version DESC').all(id, month);
     return {
       customer: { id, name: ctx.customer.name, phone: ctx.customer.phone },
       month, through, partial: through < monthEnd(month), statement: st, lines: billLines(st),
+      receiptUrl, receiptFile: receiptFileName(receipt), sentAt: sentOn(month).get(id) || null,
       whatsapp: text, waLink: waLink(ctx.customer.phone, text), versions,
       changedSinceFinal: versions.length > 0 && Math.abs(versions[0].closing - st.closing) > 0.009,
     };
   }
 
+  // When each customer's receipt for a month was last sent (a later undo of the log row does not apply).
+  const sentOn = (month) => new Map(db.prepare("SELECT customer_id, max(at) at FROM audit WHERE action = 'receipt_sent' AND json_extract(detail, '$.month') = ? GROUP BY customer_id")
+    .all(month).map((r) => [r.customer_id, r.at]));
+
+  // Every customer's bill for one month: what the milk came to, what was paid, what is left.
+  function billsFor(month, req) {
+    const list = customersLite().map((c) => {
+      const b = buildBill(c.id, month, false, req);
+      if (!b || b.empty) return null;
+      const st = b.statement;
+      return {
+        id: c.id, name: c.name, phone: c.phone || null,
+        opening: st.opening, charges: st.monthCharges, paid: st.totals.payments, closing: st.closing, litres: st.litresDelivered,
+        waLink: c.phone ? b.waLink : null, receiptUrl: b.receiptUrl, receiptFile: b.receiptFile, sentAt: b.sentAt,
+      };
+    }).filter(Boolean);
+    const sum = (k) => Math.round(list.reduce((s, x) => s + x[k], 0) * 100) / 100;
+    const through = monthEnd(month) < today() ? monthEnd(month) : today();
+    return {
+      month, through, partial: through < monthEnd(month), list,
+      totals: {
+        customers: list.length, charges: sum('charges'), paid: sum('paid'),
+        due: Math.round(list.reduce((s, x) => s + Math.max(0, x.closing), 0) * 100) / 100,
+        owing: list.filter((x) => x.closing > 0.5).length,
+        noPhone: list.filter((x) => !x.phone).length,
+        sent: list.filter((x) => x.sentAt).length,
+      },
+    };
+  }
+
+  function billsReadback(b) {
+    const t = b.totals;
+    if (!t.customers) return `${fmtMonth(b.month)} ka koi hisaab nahi hai.`;
+    const when = b.partial ? `${fmtMonth(b.month)} (${fmtDate(b.through)} tak)` : fmtMonth(b.month);
+    return `${when} ka hisaab taiyaar: ${t.customers} grahak, ${fmtRs(t.charges)} ka doodh, ${fmtRs(t.paid)} payment aaye. `
+      + (t.owing ? `Kul ${fmtRs(t.due)} baaki hai, ${t.owing} grahakon par.` : 'Kisi ka kuch baaki nahi.');
+  }
+
+  app.get('/api/bills', wrap((req, res) => {
+    const month = String(req.query.month || monthOf(today()));
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Mahina sahi nahi hai.' });
+    res.json(billsFor(month, req));
+  }));
+
+  // The receipt link a customer opens from WhatsApp. Its content is in the link itself.
+  app.get('/api/r/:token', (req, res) => {
+    const r = decodeReceipt(String(req.params.token).replace(/\.pdf$/, ''));
+    if (!r) return res.status(404).type('text/plain').send('Yeh receipt link poora nahi hai. Dairy se nayi receipt mangiye.');
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${receiptFileName(r)}"`,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    res.send(receiptPdf(r));
+  });
+
+  // The family tapped "Bhejiye": note it in the log, so the other phone knows it went.
+  app.post('/api/receipts/sent', wrap((req, res) => {
+    const id = Number(req.body?.customerId);
+    const month = String(req.body?.month || '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Mahina sahi nahi hai.' });
+    const b = buildBill(id, month);
+    if (!b || b.empty) return res.status(404).json({ error: 'Is grahak ka is mahine ka hisaab nahi mila.' });
+    const due = b.statement.closing;
+    audit(db, actor(req), 'receipt_sent', id, {
+      text: `${b.customer.name}: ${fmtMonth(month)} ki receipt WhatsApp par bheji (${due > 0.5 ? `${fmtRs(due)} baaki` : 'koi baaki nahi'}).`,
+      month, closing: due,
+    });
+    res.json({ ok: true });
+  }));
+
   app.get('/api/bill/:id', wrap((req, res) => {
     const month = String(req.query.month || monthOf(today()));
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Mahina sahi nahi hai.' });
-    const b = buildBill(Number(req.params.id), month, req.query.full === '1');
+    const b = buildBill(Number(req.params.id), month, req.query.full === '1', req);
     if (!b) return res.status(404).json({ error: 'Customer nahi mila' });
     res.json(b);
   }));

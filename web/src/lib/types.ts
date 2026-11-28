@@ -2,7 +2,7 @@ export type Slot = 'morning' | 'evening';
 
 export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
-  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
+  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer';
 
 export interface Command {
@@ -40,6 +40,8 @@ export interface Command {
   field?: 'phone' | 'name';
   oldValue?: string | null;
   leaving?: boolean;
+  /** "...receipt bhej do": the bill is to be sent, not only shown. */
+  send?: boolean;
   /** Set when the rules missed the sentence and Sarvam AI restated it in Hinglish the rules understood. */
   aiText?: string;
 }
@@ -64,8 +66,21 @@ export interface Bill {
   customer: { id: number; name: string; phone?: string };
   month: string; through: string; partial: boolean;
   statement: Statement; lines: BillLine[]; whatsapp: string; waLink: string;
+  /** The receipt PDF; its link carries the bill as it is now. */
+  receiptUrl?: string | null; receiptFile?: string; sentAt?: string | null;
   versions: { version: number; closing: number; finalized_by: string; created_at: string }[];
   changedSinceFinal: boolean;
+}
+
+/** One customer's line in "sabka hisaab": the month's bill and the receipt to send. */
+export interface MonthBillRow {
+  id: number; name: string; phone: string | null;
+  opening: number; charges: number; paid: number; closing: number; litres: number;
+  waLink: string | null; receiptUrl: string | null; receiptFile: string; sentAt: string | null;
+}
+export interface MonthBills {
+  month: string; through: string; partial: boolean; list: MonthBillRow[];
+  totals: { customers: number; charges: number; paid: number; due: number; owing: number; noPhone: number; sent: number };
 }
 
 export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string | null }
@@ -80,6 +95,7 @@ export interface Preview {
   conflicts: Conflict[];
   unresolved?: string;
   bill?: Bill;
+  bills?: MonthBills;
   pending?: PendingRow[];
   delivery?: DeliveryDay;
   sales?: SalesReport;

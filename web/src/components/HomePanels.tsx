@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ChartLine, Check, History, IndianRupee, Milk, ReceiptText, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChartLine, IndianRupee, Milk, ReceiptText, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { View } from '../App';
 import { api } from '../lib/api';
-import { fmtSpan, qtyLabel, rs, slotLabel, timeAgo } from '../lib/format';
-import type { Activity, CustomerSummary, Summary } from '../lib/types';
+import { fmtSpan, rs } from '../lib/format';
+import type { Summary } from '../lib/types';
 import { DailyChart } from './DailyChart';
-import { Avatar } from './Operator';
 
 type Go = (v: View, opts?: { customerId?: number; date?: string }) => void;
 
@@ -30,7 +29,8 @@ function Versus({ today, yesterday, unit }: { today: number; yesterday: number; 
 }
 
 /* Numbers, the 7/30-day chart and this month's totals, all from /api/summary. */
-export function Overview({ tick, go }: { tick: number; go: Go }) {
+// On the Hisaab page itself, links back to Hisaab would go nowhere: `here` hides them.
+export function Overview({ tick, go, here = false }: { tick: number; go: Go; here?: boolean }) {
   const [range, setRange] = useState<'7' | '30'>('7');
   const [s, setS] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -83,7 +83,7 @@ export function Overview({ tick, go }: { tick: number; go: Go }) {
             <p className="tile-sub">
               {s.pending.customers ? `${s.pending.customers} grahak se lena hai` : 'Kisi ka baaki nahi'}
             </p>
-            {s.pending.customers > 0 && (
+            {s.pending.customers > 0 && !here && (
               <Button variant="outline" size="sm" className="mt-2 rounded-full" onClick={() => go('accounts')}>Kiska baaki, dekhiye</Button>
             )}
           </div>
@@ -113,71 +113,8 @@ export function Overview({ tick, go }: { tick: number; go: Go }) {
           <div><dt>Paise aaye</dt><dd className="num">{rs(s.month.received)}</dd></div>
         </dl>
         <p className="faint small month-note">Aaye hue paise mein pichhle mahine ke bill ki payment bhi hai.</p>
-        <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('accounts')}>Hisaab kholiye</Button>
+        {!here && <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('accounts')}>Hisaab kholiye</Button>}
       </section>
     </>
-  );
-}
-
-/* Who owes what, biggest first. */
-export function CustomersPanel({ tick, go }: { tick: number; go: Go }) {
-  const [list, setList] = useState<CustomerSummary[]>([]);
-  useEffect(() => { api<CustomerSummary[]>('/api/customers').then(setList).catch(() => {}); }, [tick]);
-  const shown = [...list].sort((a, b) => b.balance - a.balance).slice(0, 5);
-
-  return (
-    <section className="panel people-panel" aria-labelledby="people-title">
-      <div className="panel-head">
-        <h2 className="h2" id="people-title"><Users aria-hidden="true" />Grahak ka hisaab</h2>
-        <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('customers')}>Sab grahak</Button>
-      </div>
-      <ul className="mini-people">
-        {shown.map((c) => (
-          <li key={c.id}>
-            <button onClick={() => go('customers', { customerId: c.id })}>
-              <span className="initial" aria-hidden="true">{c.name.charAt(0)}</span>
-              <span className="who">
-                <strong>{c.name}</strong>
-                <small>{qtyLabel(c.qty)} {slotLabel(c.slot).toLowerCase()}, {rs(c.rate)}/L</small>
-              </span>
-              {c.balance > 0.5
-                ? <span className="state due">{rs(c.balance)} baaki</span>
-                : <span className="state paid"><Check aria-hidden="true" />Chukta</span>}
-            </button>
-          </li>
-        ))}
-        {!shown.length && <li className="empty-state">Abhi koi grahak nahi. Boliye: “Naya grahak Mohit, 1 litre subah, rate 60”.</li>}
-      </ul>
-    </section>
-  );
-}
-
-/* The last few things the family changed. */
-export function LogPanel({ tick, go }: { tick: number; go: Go }) {
-  const [rows, setRows] = useState<Activity[]>([]);
-  useEffect(() => { api<Activity[]>('/api/activity?limit=5').then(setRows).catch(() => {}); }, [tick]);
-
-  return (
-    <section className="panel log-panel" aria-labelledby="log-title">
-      <div className="panel-head">
-        <h2 className="h2" id="log-title"><History aria-hidden="true" />Family log</h2>
-        <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('log')}>Poora log</Button>
-      </div>
-      <ul className="mini-log">
-        {rows.map((r) => {
-          const who = r.actor === 'Seed' ? 'Demo' : r.actor;
-          return (
-            <li key={r.id}>
-              <Avatar name={who} />
-              <div>
-                <p><strong>{who}</strong> {r.detail?.text || r.action}</p>
-                <small>{timeAgo(r.at)}</small>
-              </div>
-            </li>
-          );
-        })}
-        {!rows.length && <li className="empty-state">Abhi koi entry nahi. Mic dabakar pehli baat boliye.</li>}
-      </ul>
-    </section>
   );
 }

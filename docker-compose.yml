@@ -7,6 +7,8 @@ services:
       # Everything below is optional. The app starts and works without any of it.
       BUSINESS_NAME: ${BUSINESS_NAME:-DairySathi Doodh Seva}
       UPI_ID: ${UPI_ID:-}
+      # Address customers' phones can open, for receipt PDF links. Empty = the address the app was opened on.
+      PUBLIC_URL: ${PUBLIC_URL:-}
       SEED_DEMO: ${SEED_DEMO:-true}
       DEMO_TODAY: ${DEMO_TODAY:-}
       # Optional: Sarvam AI backup for sentences the rules don't understand. Empty = rules only.

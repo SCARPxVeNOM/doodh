@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { KeyRound, Sparkles } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
 import { addDays, fmtDate, timeAgo, utcToDate, weekday } from '../lib/format';
@@ -69,6 +70,24 @@ export default function Log({ meta, tick, notify, refresh }: Shared) {
         </section>
       ))}
       {rows.length === 0 && <p className="empty-state">Abhi koi entry nahi hai. Bolo tab se pehli entry kariye.</p>}
+
+      {/* Whether the optional Sarvam AI backup is on: kept here, off the Bolo screen. */}
+      {meta.ai && (
+        meta.ai.enabled ? (
+          <p className="ai-status on section-gap" role="status">
+            <Sparkles aria-hidden="true" />
+            <span><strong>Sarvam AI backup chalu.</strong> Jo baat rules na samjhein, Sarvam AI samjhata hai. Doosri bhashayein bhi. Save aap hi ki “haan” se hota hai.</span>
+          </p>
+        ) : (
+          <div className="ai-status ai-card section-gap" role="status">
+            <KeyRound aria-hidden="true" />
+            <div>
+              <p><strong>Sarvam AI key set nahi hai.</strong> App abhi sirf apne rules se Hindi aur Hinglish samajh raha hai. Key daalne par alag tarah se kahi baatein aur doosri Indian bhashayein bhi samjhega.</p>
+              <p className="ai-how">For better results, add a Sarvam AI API key: <code>SARVAM_API_KEY</code> in <code>.env</code> (Docker) or in the host's environment variables.</p>
+            </div>
+          </div>
+        )
+      )}
     </>
   );
 }

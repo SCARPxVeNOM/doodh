@@ -13,7 +13,7 @@ DairySathi lets Maa or Bhai **say** the change in Hindi or Hinglish. The app rea
 back, asks only what is unclear, and saves it once they confirm. Both phones see it,
 the delivery list reflects it, and the monthly bill remembers it.
 
-![DairySathi on a phone: the voice home screen, the delivery list, and a customer's month calendar](docs/phone.jpg)
+![DairySathi on a phone: the Bolo screen with one mic, the delivery round inside Grahak, and receipts going out to every customer one tap at a time](docs/phone.jpg)
 
 **Live demo: https://dairysathi.vercel.app** (works on phones too; the mic needs Chrome or Edge).
 
@@ -60,11 +60,11 @@ Deploy your own copy: `npx vercel deploy --prod` from this folder. `.vercelignor
 
 ## The core flow (all by voice)
 
-1. Tap the mic and say: **"Ramesh ko agle teen din doodh mat dena"**, or **"रमेश को अगले तीन दिन दूध मत देना"**.
+1. The **Bolo** screen is one big mic. Tap it and say: **"Ramesh ko agle teen din doodh mat dena"**, or **"रमेश को अगले तीन दिन दूध मत देना"**.
 2. The app speaks back: *"Ramesh Kumar: 29 Nov – 1 Dec ko doodh band (3 din)… Sahi hai?"*
 3. Say **"haan"**. It is saved, recorded under your name, and shows on the other family member's phone within seconds. Misheard? Tap **Wapas lo** on the confirmation to undo it.
-4. The **Delivery** tab shows the morning and evening lists with skips, extra milk and timing changes.
-5. **Hisaab** builds each customer's bill from dated records and opens it in WhatsApp. A person always taps Send.
+4. **Grahak** lists the customers and, in its **Delivery** part, the morning and evening rounds with skips, extra milk and timing changes. Each customer's page shows their milk day by day and their hisaab for the month, with the receipt to send.
+5. Say **"Sabka hisaab kar do"**, then **"haan"** to *"Sabko receipt bhej dein?"*. Every customer's receipt PDF is ready; one tap each opens WhatsApp on that customer's chat with the bill and the PDF link written. A person always taps Send.
 
 If anything is unclear, it asks instead of guessing. The reply can be spoken too:
 
@@ -84,7 +84,10 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 | "Mohit ko kitna doodh becha?" (not a customer) | Says "Mohit naam ka koi grahak nahi mila" and asks which customer was meant, instead of answering for everyone |
 | "Kiska payment pending hai?" | Answers with the total and the biggest due, lists everyone, with a WhatsApp reminder button each |
 | "Ramesh ki parchi bhejo" | Says what is due, shows the bill and a WhatsApp button |
-| "Naya customer naam Gopal, 1 litre subah, rate 58" | Adds the customer after confirmation |
+| "Grahak add karo naam Ramu, 2 litre subah, 60 rupaye litre" | Adds the customer from one sentence after "haan". Also "naya grahak Ramu…", "Ramu naam ka naya grahak jodo…", "subh/shyam", Devanagari, a phone number. If a Ramu is already on the list it says so first |
+| "Sabka hisaab kar do" / "pichhle mahine ka sabka hisaab" | Every customer's bill for the month: the milk, the payments, what is left, then asks *"Sabko receipt bhej dein?"* |
+| "Sabko receipt bhej do" / "Ramesh ko receipt bhej do" | The receipt PDF for everyone (one tap each, in order) or for one customer, with WhatsApp, the PDF, and the phone's share sheet |
+| "Ramesh ke 500 aaye" / "Ramesh ka rate kitna hai?" | A payment (asks cash or UPI); a question answered from Ramesh's details |
 | "Ramesh ko 1 December se 2 litre kar do" / "3 December se shaam ko dena" | Asks: *always, or only for some days?* Then saves from that date |
 | "Ramesh ko kal se doodh mat dena" | Asks: *how many days, or until told otherwise?* |
 
@@ -111,9 +114,11 @@ If there is nothing matching ("Ramesh ka 999 wala payment cancel karo"), it says
 
 ## Beyond voice
 
-- **Delivery list** for any day, morning and evening, with every change spelled out. One tap sends it on WhatsApp to whoever does the round, or prints it.
+- **Delivery list** (Grahak → Delivery) for any day, morning and evening, with every change spelled out. Tap a name for that customer's page. One tap sends the list on WhatsApp to whoever does the round, or prints it.
 - **Milk calendar** on each customer's page: every day of the month with what actually went to the door (regular, changed, stopped, compensation, missing). Tap a day for the details. It answers "did milk go on the 13th?" without opening the bill, and it uses the same day rules the bill is built from.
-- **Khata-page bill** per month, with WhatsApp send, copy, print, and versioned "final" bills.
+- **Khata-page bill** per month on each customer's page, with versioned "final" bills and print.
+- **Receipt PDFs.** Every bill has a receipt: a one-page PDF with the month's lines and what is due, plus the UPI ID if one is set. The WhatsApp message carries the bill text and a link to the PDF; on phones that allow it, *PDF share* hands the file itself to WhatsApp. The link holds the receipt's content, so it opens later exactly as it was sent (and from any copy of the server). Each receipt sent is noted in the Family log, and the Hisaab list marks who has theirs.
+- **Hisaab** for the whole dairy: every customer's month in one list (milk, payments, what is left), *Sabko receipt bhejiye*, and today's milk, money and the 7/30-day chart.
 - **Family log** grouped by day: who said what, when, including every cancel and undo.
 - **User-testing counts** on the Family log: each task on the voice screen is recorded with how it was done (spoken, typed or tapped inputs, questions asked, seconds taken) and whether it was saved, answered, cancelled or undone. The counts survive a demo-data reset, so a session with several testers adds up; *Ginti saaf kariye* clears them.
 - **Installable** on the home screen (web app manifest), and it shows plainly when the server can't be reached instead of failing silently.
@@ -162,7 +167,9 @@ in Anek Devanagari, which handles Hindi and Latin script in one family. It works
 (bottom navigation) and on a desktop (side rail), in light and dark mode, and the phone's
 Back button moves between tabs.
 
-![Desktop home: the voice card, today's delivery and this month, with the read-back asking whether extra milk was paid or compensation](docs/voice.jpg)
+![Desktop: after "Ramesh ko receipt bhej do", the bill on a khata page with WhatsApp, the receipt PDF and share](docs/voice.jpg)
+
+![The receipt PDF a customer opens from WhatsApp](docs/receipt.jpg)
 
 ![Monthly bill drawn as a khata page](docs/khata-bill.jpg)
 
@@ -172,7 +179,8 @@ See `.env.example`.
 
 | Variable | Purpose |
 |---|---|
-| `BUSINESS_NAME`, `UPI_ID` | Shown on bills and WhatsApp messages |
+| `BUSINESS_NAME`, `UPI_ID` | Shown on bills, receipts and WhatsApp messages |
+| `PUBLIC_URL` | The address customers' phones can open, used in receipt links (e.g. `https://dairy.example.in`). Empty: the address the app was opened on |
 | `SEED_DEMO` | Load demo customers on first start (default `true`) |
 | `DEMO_TODAY` | Pin "today" (YYYY-MM-DD) for a repeatable demo |
 | `SARVAM_API_KEY` | Turns on the Sarvam AI backup (below). Empty: rules only, and the app shows "Sarvam AI key set nahi hai" |
@@ -208,17 +216,19 @@ server/
   actions.js   read-backs, clarifying questions, conflict checks, commits, voice cancel and undo
   ledger.js    deterministic billing engine
   bill.js      parchi lines and WhatsApp text
+  receipt.js   receipt PDFs (drawn directly, no PDF library) and their self-contained links
   db.js        SQLite schema (Node built-in driver) and audit log
   seed.js      demo data relative to today
   index.js     HTTP API (commands, undo, calendar, bills, delivery, log, dashboard summary)
 api/index.js   Vercel entry: the same app as a serverless function (demo link only)
 web/           React + TypeScript UI (Vite)
-  src/screens  Bolo (voice), Delivery, Grahak, Hisaab, Family log
+  src/screens  Bolo (one mic), Grahak (with Delivery), Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          61 tests: billing rules, PRD voice examples, API flows (undo, calendar,
-               delivery questions, user-testing counts) and voice edits (cancel, undo,
-               corrections, stop and restart, customer details)
+test/          67 tests: billing rules, PRD voice examples, API flows (undo, calendar,
+               delivery questions, user-testing counts), voice edits (cancel, undo,
+               corrections, stop and restart, customer details), one-sentence new
+               customers, everyone's hisaab and receipt PDFs
 ```
 
 ## What it depends on
@@ -245,5 +255,6 @@ the optional Sarvam backup, and it can only restate a sentence; the rules and th
 - Browsers only allow the mic on a secure page: `http://localhost` on the same computer, or `https`. Opening `http://<computer-ip>:3000` on a phone shows the app but the mic is blocked (the app says so). To try voice on a phone, open the live link (https://dairysathi.vercel.app) or put your own copy behind https.
 - The phones stay in sync by polling every 3 seconds, which is fine for a family of 2–3. There is no login yet; the operator name is chosen on each phone.
 - Saving needs a connection to the server. Entries are not queued offline yet; the app says so when the connection drops.
-- WhatsApp sharing uses `wa.me` links and needs a human tap. Reading WhatsApp messages automatically is out of scope.
+- WhatsApp sharing uses `wa.me` links and needs a human tap. WhatsApp lets no app send messages by itself except through the paid WhatsApp Business API (a Meta business account, approved message templates, per-message fees), which would break the "no keys, no paid services" rule. So *Sabko receipt bhejiye* prepares every receipt and opens each customer's chat in turn with the message written; the family taps Send. Reading WhatsApp messages automatically is out of scope.
+- Receipt PDFs use the PDF's built-in fonts, so ₹ is printed as "Rs" and a name written only in Devanagari is left off the PDF (the WhatsApp text keeps it). A receipt link is not signed: it shows what its link says, so treat it like the WhatsApp text, not like a stamped document.
 - Open business rules (PRD §20) use stated defaults: compensation is valued at the skip-day rate, and skipped litres stay eligible across months.
