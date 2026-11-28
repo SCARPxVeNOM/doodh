@@ -21,6 +21,9 @@ const SAY_LIKE = [
   'रमेश को आधा लीटर कंपनसेशन दिया',
 ];
 
+// Sound-wave bars either side of the mic: still while idle, lively while listening.
+const WAVE = Array.from({ length: 9 }, (_, i) => <i key={i} />);
+
 // Speech recognition languages. Hindi and English are read by the app's own rules;
 // the others reach it through the optional Sarvam AI backup, so they need its key.
 const LANGS: { code: string; label: string; needsAi?: boolean }[] = [
@@ -200,24 +203,30 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
 
   const hello = operator && operator !== 'Family' ? `Namaste, ${operator}` : 'Namaste';
   const listening = voice.state === 'listening' || voice.state === 'starting';
+  const micState = voice.error && voice.state === 'idle' ? 'problem' : voice.state;
 
   return (
     <div className={`bolo${preview ? ' has-preview' : ''}`}>
       <section className="hero stage" aria-labelledby="ask-title">
+        {/* Farm scene behind the glass: cow and milk cans on the left, farmhouse and windmill on the right. */}
+        <div className="stage-art" aria-hidden="true" />
         <p className="stage-hello">{hello}. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
-        <h1 className="ask" id="ask-title">Boliye, kya karna hai?</h1>
+        <h1 className="ask" id="ask-title">Boliye, kya karna <span className="ask-hi">hai?</span></h1>
 
-        <button
-          className="mic"
-          data-state={voice.error && voice.state === 'idle' ? 'problem' : voice.state}
-          onClick={onMic}
-          aria-label={listening ? 'Sunna band kariye' : 'Mic dabakar boliye'}
-        >
-          {voice.state === 'listening' ? <Square fill="currentColor" /> : voice.error && voice.state === 'idle' ? <MicOff /> : <Mic />}
-        </button>
+        <div className="mic-wrap" data-state={micState}>
+          <span className="wave" aria-hidden="true">{WAVE}</span>
+          <button
+            className="mic"
+            data-state={micState}
+            onClick={onMic}
+            aria-label={listening ? 'Sunna band kariye' : 'Mic dabakar boliye'}
+          >
+            {voice.state === 'listening' ? <Square fill="currentColor" /> : micState === 'problem' ? <MicOff /> : <Mic />}
+          </button>
+          <span className="wave" aria-hidden="true">{WAVE}</span>
+        </div>
 
         <div className="stage-live" aria-live="polite">
-          {voice.state === 'listening' && <div className="bars" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
           <p className={`live${voice.interim ? '' : ' placeholder'}`}>
             {voice.interim
               || (voice.state === 'listening' ? 'Sun raha hoon… boliye'
@@ -257,7 +266,7 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
         {typing && (
           <form className="type-row" onSubmit={onType}>
             <input ref={typeBox} className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye, ya Wispr Flow se boliye" aria-label="Instruction likhiye" />
-            <Button size="icon-lg" className="bg-[var(--mic-bg)] text-[var(--mic-ink)] hover:bg-[var(--mic-bg)] hover:opacity-90" aria-label="Bhejiye"><SendHorizontal /></Button>
+            <Button size="icon-lg" className="send-btn rounded-full text-white hover:opacity-90" aria-label="Bhejiye"><SendHorizontal /></Button>
           </form>
         )}
 

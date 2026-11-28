@@ -4,7 +4,7 @@ import { storage } from './format';
 // Dark and "follow the device" are a per-phone choice, so the look never changes on its own.
 export type Theme = 'light' | 'dark' | 'auto';
 
-const BAR = { light: '#f2f4f8', dark: '#0f1330' };
+const BAR = { light: '#f2f4f8', dark: '#09090b' };
 
 export function getTheme(): Theme {
   const t = storage.get('theme');
