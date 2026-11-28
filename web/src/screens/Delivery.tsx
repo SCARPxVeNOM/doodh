@@ -67,7 +67,7 @@ export default function Delivery({ meta, tick, focusDate, embedded = false, onOp
         {(['morning', 'evening'] as const).map((s) => (
           <ToggleGroupItem key={s} value={s} className={SLOT}>
             <strong className="inline-flex items-center gap-1.5 text-[1.05rem]">{s === 'morning' ? <Sun /> : <Moon />}{s === 'morning' ? 'Subah' : 'Shaam'}</strong>
-            <span className="opacity-80">{day ? `${day[s].length} ghar, ${day.totals[s]} litre` : ''}</span>
+            <span>{day ? `${day[s].length} ghar, ${day.totals[s]} litre` : ''}</span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

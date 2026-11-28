@@ -37,7 +37,10 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   const app = express();
   app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
-  app.use(express.static(path.join(__dirname, '..', 'dist')));
+  // The background photo is AVIF, which this version of express.static does not know the type of.
+  app.use(express.static(path.join(__dirname, '..', 'dist'), {
+    setHeaders: (res, file) => { if (file.endsWith('.avif')) res.setHeader('Content-Type', 'image/avif'); },
+  }));
 
   const actor = (req) => String(req.get('x-operator') || 'Family').slice(0, 40);
   const customersLite = () => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();

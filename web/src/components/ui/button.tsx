@@ -12,7 +12,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         success: "bg-success text-primary-foreground hover:bg-success/90",
-        whatsapp: "bg-[#128c4a] text-white hover:bg-[#128c4a]/90",
+        whatsapp: "bg-[#0e7a3f] text-white hover:bg-[#0e7a3f]/90",
         destructive:
           "bg-destructive text-primary-foreground hover:bg-destructive/90 focus-visible:ring-destructive/30",
         outline:

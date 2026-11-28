@@ -11,17 +11,17 @@
   --paper-2: #f7f8fb;
   --ink: #171c3f;
   --ink-2: #545b7a;
-  --ink-3: #666d88;
+  --ink-3: #575f7a;
   --rule: #e1e4ee;
   --neel: #2c3793;
   --neel-2: #4250c4;
   --neel-wash: #e8eaf8;
-  --haldi: #b97a06;
+  --haldi: #8c5c00;
   --haldi-mark: #e9a31b;
   --haldi-wash: #fdf3dc;
   --patti: #2e7d4f;
   --patti-wash: #e3f2e8;
-  --khata: #c8372d;
+  --khata: #b42d24;
   --khata-wash: #fbe7e5;
   --khata-line: #b9cbe8;
   --on-neel: #ffffff;
@@ -30,12 +30,23 @@
   --hero-line: rgb(255 255 255 / 28%); --hero-wash: rgb(255 255 255 / 12%);
   --mic-bg: #ffffff; --mic-ink: #26328c; --series: #4250c4;
   /* Bolo scene (look from the team's mockup): sky, frosted glass, a deep-blue mic. */
-  --sky-1: #c3d5fb; --sky-2: #dbe5fd; --sky-3: #edf1fd; --cloud: rgb(255 255 255 / 80%); --star: transparent;
+  --sky-1: rgb(195 213 251 / 34%); --sky-2: rgb(219 229 253 / 26%); --sky-3: rgb(237 241 253 / 42%); --cloud: rgb(255 255 255 / 40%); --star: transparent;
   --glass: rgb(255 255 255 / 40%); --glass-hi: rgb(255 255 255 / 64%); --glass-edge: rgb(255 255 255 / 85%); --glass-shade: rgb(40 58 160 / 26%);
-  --pill: rgb(255 255 255 / 82%); --art: none; --title-hi: #4f6dff;
+  --pill: rgb(255 255 255 / 82%); --art-cow: none; --art-farm: none; --title-hi: #4f6dff;
   /* The mic (and the send button) are green; red while listening. */
   --mic-1: #3fd27f; --mic-2: #179a4c; --mic-3: #0d6433; --mic-glow: rgb(23 154 76 / 30%); --wave: #1fa75a;
   --ring-1: rgb(255 255 255 / 62%); --ring-2: rgb(255 255 255 / 34%);
+  /* The farm photo behind every page, toned down so the cards and words stay in front. */
+  --photo-tone: brightness(0.95) saturate(0.85);
+  --photo-veil: linear-gradient(180deg, rgb(242 244 248 / 18%), rgb(242 244 248 / 34%) 50%, rgb(242 244 248 / 62%));
+  /* Frosted-glass sidebar and bottom bar. */
+  --side-glass: rgb(255 255 255 / 56%); --side-glass-2: rgb(255 255 255 / 36%); --side-edge: rgb(255 255 255 / 75%);
+  --side-tint: rgb(255 255 255 / 50%); --side-shade: rgb(23 28 63 / 30%);
+  --sheet: rgb(243 245 249 / 88%);
+  --side-ink: #343b5b;
+  /* The "Sarvam key chahiye" note: neon yellow. Bright fill with dark words by day; a glowing yellow edge at night. */
+  --neon: #ffe500; --neon-fill: #fff44f; --neon-fill-2: #ffe92e; --neon-glow: rgb(255 222 0 / 50%);
+  --neon-ink: #1a1a00; --neon-ink-2: #3d3a00; --neon-code: rgb(255 255 255 / 60%); --neon-base: transparent;
   --lift: 0 1px 0 rgb(23 28 63 / 4%), 0 10px 30px -12px rgb(23 28 63 / 18%);
   --font: 'Anek Devanagari Variable', 'Noto Sans Devanagari', system-ui, sans-serif;
   --hand: 'Kalam', 'Anek Devanagari Variable', cursive;
@@ -50,11 +61,19 @@
     --khata-line: #2c3140; --on-neel: #09090b; --lift: 0 10px 30px -12px rgb(0 0 0 / 60%); color-scheme: dark;
     --hero-a: #16161a; --hero-b: #222228; --hero-ink: #f1f1f4; --hero-ink-2: #c4c4cc; --hero-line: rgb(255 255 255 / 20%);
     --hero-wash: rgb(255 255 255 / 8%); --mic-bg: #9aa6ff; --mic-ink: #09090b; --series: #7d8af0;
-    --sky-1: #030304; --sky-2: #0b0b0e; --sky-3: #16161b; --cloud: rgb(255 255 255 / 3%); --star: rgb(255 255 255 / 85%);
+    --sky-1: rgb(3 3 4 / 72%); --sky-2: rgb(11 11 14 / 62%); --sky-3: rgb(22 22 27 / 72%); --cloud: rgb(255 255 255 / 3%); --star: rgb(255 255 255 / 85%);
     --glass: rgb(20 20 24 / 55%); --glass-hi: rgb(255 255 255 / 6%); --glass-edge: rgb(255 255 255 / 11%); --glass-shade: rgb(0 0 0 / 60%);
-    --pill: rgb(255 255 255 / 7%); --art: brightness(0.5) saturate(0.6); --title-hi: #c3cbff;
+    --pill: rgb(255 255 255 / 7%); --art-cow: brightness(1.04) drop-shadow(0 0 1px rgb(255 255 255 / 55%)) drop-shadow(0 0 22px rgb(170 186 255 / 34%)); --art-farm: brightness(0.48) saturate(0.6); --title-hi: #c3cbff;
     --mic-1: #5be39a; --mic-2: #1c9a50; --mic-3: #0f5a30; --mic-glow: rgb(60 210 130 / 18%); --wave: #4fd98d;
     --ring-1: rgb(255 255 255 / 8%); --ring-2: rgb(255 255 255 / 4%);
+    --photo-tone: brightness(0.4) saturate(0.55);
+    --photo-veil: linear-gradient(180deg, rgb(9 9 11 / 58%), rgb(9 9 11 / 76%));
+    --side-glass: rgb(24 24 28 / 62%); --side-glass-2: rgb(16 16 19 / 50%); --side-edge: rgb(255 255 255 / 10%);
+    --side-tint: rgb(255 255 255 / 6%); --side-shade: rgb(0 0 0 / 60%);
+    --sheet: rgb(9 9 11 / 80%);
+    --side-ink: #c9c9d2;
+    --neon: #ffe500; --neon-fill: rgb(255 229 0 / 13%); --neon-fill-2: rgb(255 229 0 / 6%); --neon-glow: rgb(255 222 0 / 38%);
+    --neon-ink: #fff27a; --neon-ink-2: #f2ecc0; --neon-code: rgb(255 229 0 / 14%); --neon-base: rgb(17 17 12 / 92%);
   }
 }
 :root[data-theme='dark'] {
@@ -64,11 +83,19 @@
   --khata-line: #2c3140; --on-neel: #09090b; --lift: 0 10px 30px -12px rgb(0 0 0 / 60%); color-scheme: dark;
     --hero-a: #16161a; --hero-b: #222228; --hero-ink: #f1f1f4; --hero-ink-2: #c4c4cc; --hero-line: rgb(255 255 255 / 20%);
     --hero-wash: rgb(255 255 255 / 8%); --mic-bg: #9aa6ff; --mic-ink: #09090b; --series: #7d8af0;
-    --sky-1: #030304; --sky-2: #0b0b0e; --sky-3: #16161b; --cloud: rgb(255 255 255 / 3%); --star: rgb(255 255 255 / 85%);
+    --sky-1: rgb(3 3 4 / 72%); --sky-2: rgb(11 11 14 / 62%); --sky-3: rgb(22 22 27 / 72%); --cloud: rgb(255 255 255 / 3%); --star: rgb(255 255 255 / 85%);
     --glass: rgb(20 20 24 / 55%); --glass-hi: rgb(255 255 255 / 6%); --glass-edge: rgb(255 255 255 / 11%); --glass-shade: rgb(0 0 0 / 60%);
-    --pill: rgb(255 255 255 / 7%); --art: brightness(0.5) saturate(0.6); --title-hi: #c3cbff;
+    --pill: rgb(255 255 255 / 7%); --art-cow: brightness(1.04) drop-shadow(0 0 1px rgb(255 255 255 / 55%)) drop-shadow(0 0 22px rgb(170 186 255 / 34%)); --art-farm: brightness(0.48) saturate(0.6); --title-hi: #c3cbff;
     --mic-1: #5be39a; --mic-2: #1c9a50; --mic-3: #0f5a30; --mic-glow: rgb(60 210 130 / 18%); --wave: #4fd98d;
     --ring-1: rgb(255 255 255 / 8%); --ring-2: rgb(255 255 255 / 4%);
+    --photo-tone: brightness(0.4) saturate(0.55);
+    --photo-veil: linear-gradient(180deg, rgb(9 9 11 / 58%), rgb(9 9 11 / 76%));
+    --side-glass: rgb(24 24 28 / 62%); --side-glass-2: rgb(16 16 19 / 50%); --side-edge: rgb(255 255 255 / 10%);
+    --side-tint: rgb(255 255 255 / 6%); --side-shade: rgb(0 0 0 / 60%);
+    --sheet: rgb(9 9 11 / 80%);
+    --side-ink: #c9c9d2;
+    --neon: #ffe500; --neon-fill: rgb(255 229 0 / 13%); --neon-fill-2: rgb(255 229 0 / 6%); --neon-glow: rgb(255 222 0 / 38%);
+    --neon-ink: #fff27a; --neon-ink-2: #f2ecc0; --neon-code: rgb(255 229 0 / 14%); --neon-base: rgb(17 17 12 / 92%);
 }
 
 * { box-sizing: border-box; }
@@ -77,6 +104,16 @@ body {
   margin: 0; background: var(--milk); color: var(--ink);
   font-family: var(--font); font-size: 17px; line-height: 1.5; font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+}
+body::before, body::after { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+body::before {
+  background: var(--milk) url(/art/farm-bg-1000.jpg) center 58% / cover no-repeat;
+  background-image: image-set(url(/art/farm-bg-1000.avif) type('image/avif'), url(/art/farm-bg-1000.jpg) type('image/jpeg'));
+  filter: var(--photo-tone);
+}
+body::after { background: var(--photo-veil); }
+@media (min-width: 1000px) {
+  body::before { background-image: image-set(url(/art/farm-bg-1920.avif) type('image/avif'), url(/art/farm-bg-1000.jpg) type('image/jpeg')); }
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -100,15 +137,39 @@ button { cursor: pointer; }
 
 .bottom-nav {
   position: fixed; inset: auto 0 0 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr);
-  background: var(--paper); border-top: 1px solid var(--rule); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--paper) 86%, transparent); border-top: 1px solid var(--side-edge);
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
 }
 
+/* Pages other than Bolo: a frosted sheet over the photo, so lists and small grey text stay easy to read. */
+.main.sheet-page {
+  background: var(--sheet); border: 1px solid var(--side-edge); border-radius: 26px; margin-top: 10px;
+  box-shadow: inset 0 1px 0 var(--side-edge), 0 28px 56px -34px var(--side-shade);
+  -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+}
+@media (max-width: 959px) { .main.sheet-page { width: calc(100% - 16px); padding-inline: 12px; } }
+
 @media (min-width: 960px) {
-  .shell { grid-template-columns: 264px 1fr; }
+  .shell { grid-template-columns: 280px 1fr; }
+  .main.sheet-page { margin: 14px auto; min-height: calc(100dvh - 28px); padding-bottom: 48px; }
   .mobile-head, .bottom-nav { display: none; }
   .sidebar {
-    display: flex; flex-direction: column; gap: 28px; position: sticky; top: 0; height: 100dvh;
-    padding: 28px 18px; border-right: 1px solid var(--rule); background: var(--paper);
+    display: flex; flex-direction: column; gap: 28px; position: sticky; top: 14px; height: calc(100dvh - 28px);
+    margin: 14px 0 14px 14px; padding: 26px 16px 18px; border-radius: 26px;
+    --card: var(--side-tint); --border: var(--side-edge); --input: var(--side-edge); --accent: var(--side-tint);
+    --muted-foreground: var(--side-ink);
+    background: linear-gradient(165deg, var(--side-glass), var(--side-glass-2));
+    border: 1px solid var(--side-edge);
+    box-shadow: inset 0 1px 0 var(--side-edge), inset 1px 0 0 rgb(255 255 255 / 12%), 0 28px 56px -30px var(--side-shade);
+    -webkit-backdrop-filter: blur(26px) saturate(175%); backdrop-filter: blur(26px) saturate(175%);
+  }
+  .sidebar .side-status { color: var(--side-ink); }
+  .side-nav [aria-current='page'] { position: relative; }
+  .side-nav [aria-current='page']::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(180deg, rgb(255 255 255 / 22%), rgb(255 255 255 / 0%) 58%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%);
   }
   .side-nav { display: grid; gap: 2px; }
   .side-foot { margin-top: auto; display: grid; gap: 12px; }
@@ -348,7 +409,7 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
   width: max-content; max-width: min(560px, calc(100vw - 32px));
 }
 .toast svg { width: 18px; height: 18px; flex: none; }
-@media (min-width: 960px) { .toast { bottom: 28px; left: calc(50% + 132px); } }
+@media (min-width: 960px) { .toast { bottom: 28px; left: calc(50% + 140px); } }
 
 @media print {
   .sidebar, .mobile-head, .bottom-nav, .no-print, .toast { display: none !important; }
@@ -403,7 +464,7 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
   background: var(--paper-2); display: grid; place-items: center; padding: 0; color: var(--ink);
 }
 .cal-day:hover:not(:disabled) { border-color: var(--rule); }
-.cal-n { position: absolute; top: 4px; left: 6px; font-size: 0.7rem; font-weight: 600; color: var(--ink-3); line-height: 1; }
+.cal-n { position: absolute; top: 4px; left: 6px; font-size: 0.7rem; font-weight: 600; color: var(--ink-2); line-height: 1; }
 .cal-q { font-size: 1.15rem; line-height: 1; padding-top: 0.5em; }
 .cal-day.changed { background: var(--haldi-wash); }
 .cal-day.changed .cal-q { color: var(--haldi); }
@@ -412,9 +473,10 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .cal-day.missing { background: var(--khata-wash); }
 .cal-day.missing .cal-q { color: var(--khata); }
 .cal-day.off { background: repeating-linear-gradient(135deg, var(--paper-2) 0 5px, var(--rule) 5px 6.5px); }
-.cal-day.off .cal-q { color: var(--ink-3); }
+.cal-day.off .cal-q { color: var(--ink-2); }
 .cal-day.none { background: transparent; }
-.cal-day.future { opacity: 0.5; }
+.cal-day.future { background: transparent; border: 1px dashed var(--rule); }
+.cal-day.future .cal-q { color: var(--ink-2); font-weight: 500; }
 .cal-day.today { box-shadow: inset 0 0 0 2px var(--neel); }
 .cal-day[aria-pressed='true'] { border-color: var(--ink); opacity: 1; }
 .cal-detail { margin: 14px 0 12px; min-height: 1.5em; }
@@ -577,10 +639,10 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .stage > :not(.stage-art) { position: relative; z-index: 3; }
 .stage-art { position: absolute; inset: 0; pointer-events: none; }
 .stage-art::before, .stage-art::after {
-  content: ''; position: absolute; bottom: 0; z-index: 0; background: no-repeat bottom / contain; filter: var(--art);
+  content: ''; position: absolute; bottom: 0; z-index: 0; background: no-repeat bottom / contain; filter: var(--art-farm);
 }
 .stage-art::before { right: 0; height: clamp(130px, 30%, 300px); aspect-ratio: 306 / 338; background-image: url(/art/bolo-farm.webp); background-position: right bottom; }
-.stage-art::after { left: 0; height: clamp(130px, 27%, 300px); aspect-ratio: 191 / 392; background-image: url(/art/bolo-cow.webp); background-position: left bottom; }
+.stage-art::after { left: 0; height: clamp(130px, 27%, 300px); aspect-ratio: 191 / 392; background-image: url(/art/bolo-cow.webp); background-position: left bottom; filter: var(--art-cow); }
 
 .stage-hello { margin: 0; color: var(--ink-2); font-weight: 500; }
 .stage .ask { margin: -8px 0 6px; max-width: 13ch; text-align: center; font-size: clamp(2rem, 7.5vw, 3rem); color: var(--ink); }
@@ -661,7 +723,7 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .stage .lang-pick svg { color: var(--neel); }
 .type-toggle { gap: 7px; padding: 0 14px 0 12px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
 .stage .type-toggle { padding: 0 16px 0 14px; }
-.stage .type-toggle[aria-expanded='true'] { background: radial-gradient(circle at 30% 25%, var(--mic-1), var(--mic-2) 75%); border-color: transparent; color: #fff; }
+.stage .type-toggle[aria-expanded='true'] { background: radial-gradient(circle at 30% 25%, #16843f, #0c5f30 80%); border-color: transparent; color: #fff; }
 .stage .type-toggle[aria-expanded='true'] svg { color: #fff; }
 .stage .type-row {
   width: min(100%, 540px); align-items: center; gap: 6px; padding: 5px; border-radius: 999px;
@@ -684,8 +746,15 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .stage .ai-status { margin: 6px 0 0; max-width: 460px; text-align: left; }
 .stage .ai-status.on { justify-content: center; text-align: center; }
 .stage .ai-status.on svg { color: var(--mic-1); }
-.stage .ai-status.off { border-color: color-mix(in srgb, var(--haldi-mark) 55%, transparent); background: var(--haldi-wash); }
-.stage .ai-status.off svg { color: var(--haldi); }
+.stage .ai-status.off {
+  border: 1.5px solid var(--neon); color: var(--neon-ink-2);
+  background: linear-gradient(135deg, var(--neon-fill), var(--neon-fill-2)) var(--neon-base);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 22px -2px var(--neon-glow), inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+.stage .ai-status.off strong { color: var(--neon-ink); }
+.stage .ai-status.off svg { color: var(--neon-ink); }
+.stage .ai-status.off code { background: var(--neon-code); border-color: color-mix(in srgb, var(--neon) 55%, transparent); color: var(--neon-ink); }
+.stage .ai-status.off .ai-how { opacity: 1; }
 .bolo.has-preview .stage .ai-status { display: none; } /* once a card is open, it gets the room */
 
 @media (max-width: 639px) {
@@ -781,12 +850,12 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .panel .glance { border-top: 1px solid var(--rule); }
 .panel .changes li:last-child { border-bottom: 0; }
 
-.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.tile { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border-radius: 20px; background: var(--paper); border: 1px solid var(--rule); }
+.tiles { container: tiles / inline-size; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tile { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border-radius: 20px; background: var(--paper); border: 1px solid var(--rule); }
 .tile h3 { margin: 0; font-size: 0.92rem; font-weight: 600; color: var(--ink-2); }
-.tile-value { margin: 2px 0 0; font-size: clamp(1.45rem, 4vw, 1.95rem); font-weight: 700; font-stretch: 92%; letter-spacing: -0.01em; line-height: 1.15; font-variant-numeric: proportional-nums; overflow-wrap: anywhere; }
+.tile-value { margin: 2px 0 0; font-size: clamp(1.15rem, 19cqi, 2rem); font-weight: 700; font-stretch: 92%; letter-spacing: -0.01em; line-height: 1.15; font-variant-numeric: proportional-nums; white-space: nowrap; }
 .tile-sub { margin: 4px 0 0; font-size: 0.84rem; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 2px 8px; }
-.delta { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-2); font-weight: 600; }
+.delta { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 .delta svg { width: 13px; height: 13px; }
 .tile-icon { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; flex: none; }
 .tile-icon svg { width: 21px; height: 21px; }
@@ -847,13 +916,15 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .chart-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--rule); }
 .chart-table .r { text-align: right; }
 
-@media (min-width: 640px) {
+@container tiles (min-width: 520px) {
   .tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; }
   .tile-icon { width: 44px; height: 44px; border-radius: 14px; }
+}
+@media (min-width: 640px) {
   .panel { padding: 20px 22px 18px; }
   .hero { padding: 26px 26px 24px; }
 }
-@media (min-width: 900px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 900px) { .tiles { gap: 16px; } }
 @media (max-width: 420px) {
   .hero .mic { width: 84px; height: 84px; }
   .hero .voice-row { gap: 18px; }

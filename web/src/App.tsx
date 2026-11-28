@@ -154,7 +154,8 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main">
+      {/* Bolo shows the farm photo through its own glass; every other page sits on one frosted sheet. */}
+      <main className={view === 'speak' ? 'main' : 'main sheet-page'}>
         {!online && (
           <div className="offline-bar" role="alert">
             <WifiOff />
