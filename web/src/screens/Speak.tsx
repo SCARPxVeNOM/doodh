@@ -191,7 +191,7 @@ export default function Speak({ meta, operator, tick, notify, refresh, go }: Sha
         </div>
       </header>
 
-      <div className="dash">
+      <div className={`dash${preview ? ' has-preview' : ''}`}>
         <section className="hero" aria-labelledby="ask-title">
           <p className="hero-hello">{hello}. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
           <h1 className="ask" id="ask-title">Boliye, kya badalna hai?</h1>
@@ -249,25 +249,26 @@ export default function Speak({ meta, operator, tick, notify, refresh, go }: Sha
                 <span><strong>Sarvam AI backup chalu.</strong> Jo baat rules na samjhein, Sarvam AI samjhata hai. Doosri bhashayein bhi. Save aap hi ki “haan” se hota hai.</span>
               </p>
             ) : (
-              <p className="ai-status" role="status">
+              <div className="ai-status off" role="status">
                 <KeyRound aria-hidden="true" />
-                <span><strong>Sarvam AI key set nahi hai.</strong> App sirf rules se samjhega, Hindi aur Hinglish mein. Chalu karne ke liye <code>SARVAM_API_KEY</code> .env mein daaliye.</span>
-              </p>
+                <div>
+                  <p><strong>Sarvam AI key set nahi hai.</strong> Behtar nateejon ke liye Sarvam AI API key daaliye: tab app alag tarah se kahi baatein aur doosri Indian bhashayein bhi samjhega. Abhi sirf rules se, Hindi aur Hinglish mein samajh raha hai.</p>
+                  <p className="ai-how">For better results, add a Sarvam AI API key: <code>SARVAM_API_KEY</code> in <code>.env</code> (Docker) or in the host's environment variables.</p>
+                </div>
+              </div>
             )
           )}
 
-          {!preview && (
-            <div className="say-like">
-              <p>Aise bol sakte hain</p>
-              <ul>
-                {SAY_LIKE.map((t) => (
-                  <li key={t}>
-                    <button type="button" onClick={() => { handsFree.current = false; task.input('tapped'); send(t); }}>“{t}”</button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div className="say-like">
+            <p>Aise bol sakte hain</p>
+            <ul>
+              {SAY_LIKE.map((t) => (
+                <li key={t}>
+                  <button type="button" onClick={() => { handsFree.current = false; task.input('tapped'); send(t); }}>“{t}”</button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         {preview && (

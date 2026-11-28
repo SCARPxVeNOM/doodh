@@ -30,7 +30,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
 
 // Why the Sarvam AI backup could not help with a sentence the rules missed.
 const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
-  off: 'Sarvam AI key set nahi hai, isliye sirf rules se samjhne ki koshish ki.',
+  off: 'Sarvam AI key set nahi hai, isliye sirf rules se samjhne ki koshish ki. Behtar nateejon ke liye Sarvam AI API key daaliye.',
   unavailable: 'Sarvam AI abhi nahi mila. Dobara boliye ya likhiye.',
   'not-understood': 'Sarvam AI bhi nahi samajh paaya. Dusre shabdon mein boliye.',
 };

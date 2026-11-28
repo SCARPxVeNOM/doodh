@@ -483,10 +483,11 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .dash { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .dash > * { min-width: 0; }
 .dash-full > .sheet { margin-bottom: 0; }
+.dash.has-preview .say-like { display: none; } /* phones: keep the read-back right under the mic */
 
 /* The voice card is the one loud thing on the page. */
 .hero {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px 20px 20px; border-radius: 24px; color: var(--hero-ink);
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; padding: 22px 20px 20px; border-radius: 24px; color: var(--hero-ink);
   background: linear-gradient(150deg, var(--hero-a), var(--hero-b));
   box-shadow: 0 26px 50px -30px var(--hero-a);
 }
@@ -511,6 +512,9 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .hero .ai-status strong { color: var(--hero-ink); }
 .hero .ai-status svg, .hero .ai-status.on svg { color: var(--hero-ink); }
 .hero .ai-status code { background: var(--hero-wash); border-color: var(--hero-line); color: var(--hero-ink); }
+.ai-status.off { margin-top: -4px; padding: 10px 12px; border: 1px dashed var(--hero-line); border-radius: 12px; background: var(--hero-wash); }
+.ai-status.off p { margin: 0; }
+.ai-status.off .ai-how { margin-top: 4px; font-size: 0.8rem; opacity: 0.9; }
 
 .lang-pick {
   display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 36px; margin-top: 12px; padding: 0 8px 0 11px;
@@ -621,6 +625,7 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
   .dash { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
   .dash > * { grid-column: 1 / -1; }
   .hero { grid-column: 1 / 8; grid-row: 1 / span 2; }
+  .dash.has-preview .say-like { display: block; } /* wide screens: the card is beside, not below, so the examples can stay */
   .today-panel { grid-column: 8 / 13; grid-row: 1; }
   .month-panel { grid-column: 8 / 13; grid-row: 2; }
   .chart-panel { grid-column: 1 / 8; }

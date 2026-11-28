@@ -1,0 +1,12 @@
+# Never upload secrets or local data (the Vercel CLI does not read .gitignore)
+.env*
+keys.txt
+data
+*.db
+*.db-*
+# Not needed to build or run
+node_modules
+dist
+test
+docs
+.DS_Store

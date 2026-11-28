@@ -13,7 +13,9 @@ DairySathi lets Maa or Bhai **say** the change in Hindi or Hinglish. The app rea
 back, asks only what is unclear, and saves it once they confirm. Both phones see it,
 the delivery list reflects it, and the monthly bill remembers it.
 
-![DairySathi on a phone: voice screen, delivery list, and a customer's month calendar](docs/phone.jpg)
+![DairySathi on a phone: the voice home screen, the delivery list, and a customer's month calendar](docs/phone.jpg)
+
+**Live demo: https://dairysathi.vercel.app** (works on phones too; the mic needs Chrome or Edge).
 
 ## What the Round 2 brief asks, and where it is
 
@@ -45,6 +47,16 @@ npm start          # serves API + UI on :3000
 ```
 
 For UI work, run `npm run dev` and `npm run dev:web` together (Vite on :5173 proxies `/api`). Tests: `npm test`.
+
+### The live link (Vercel)
+
+https://dairysathi.vercel.app runs this same code: the built UI from Vercel's CDN and the Express
+app as one serverless function (`api/index.js`, `vercel.json`). Because it is served over https, the
+mic also works on phones. Two differences from Docker:
+- **Demo data:** Vercel functions have no lasting disk, so each running copy keeps its own demo data in `/tmp`, loaded fresh when it starts. Changes you make there can disappear after a while. For a family's real use, run the Docker container, whose data volume keeps everything.
+- **Sarvam AI is on** at the live link: the key is stored as a hidden secret in the Vercel project's environment variables, never in the code. At most 200 Sarvam calls a day per running copy (`AI_DAILY_LIMIT`). A copy run without the key, like a fresh `docker compose up`, falls back to the rules and shows the "key not set" notice.
+
+Deploy your own copy: `npx vercel deploy --prod` from this folder. `.vercelignore` keeps `.env` and `keys.txt` out of the upload.
 
 ## The core flow (all by voice)
 
@@ -127,7 +139,7 @@ in Anek Devanagari, which handles Hindi and Latin script in one family. It works
 (bottom navigation) and on a desktop (side rail), in light and dark mode, and the phone's
 Back button moves between tabs.
 
-![Voice read-back asking whether extra milk was paid or compensation](docs/voice.jpg)
+![Desktop home: the voice card, today's delivery and this month, with the read-back asking whether extra milk was paid or compensation](docs/voice.jpg)
 
 ![Monthly bill drawn as a khata page](docs/khata-bill.jpg)
 
@@ -175,7 +187,8 @@ server/
   bill.js      parchi lines and WhatsApp text
   db.js        SQLite schema (Node built-in driver) and audit log
   seed.js      demo data relative to today
-  index.js     HTTP API (commands, undo, calendar, bills, delivery, log)
+  index.js     HTTP API (commands, undo, calendar, bills, delivery, log, dashboard summary)
+api/index.js   Vercel entry: the same app as a serverless function (demo link only)
 web/           React + TypeScript UI (Vite)
   src/screens  Bolo (voice), Delivery, Grahak, Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
@@ -193,6 +206,7 @@ test/          51 tests: billing rules, PRD voice examples, and API flows (undo,
 | WhatsApp `wa.me` links | Sending bills, reminders and the delivery list | Free | Needs a human tap; no WhatsApp Business API, so nothing is sent automatically. |
 | Sarvam AI chat API (`sarvam-105b-conversations`), optional | Restating sentences the rules don't understand, including other Indian languages | About ₹0.01 per call (₹10 per 1M input tokens and ₹25 per 1M output tokens, introductory pricing). New accounts get ₹100 of free credit, about 10,000 calls. Only sentences the rules miss are sent. | Paid, outside service. The sentence and customer names go to Sarvam. If the key is missing, the service is down, credits run out (402) or rate limits hit (60 requests a minute on pay-as-you-go), the app falls back to the rules alone. `AI_DAILY_LIMIT` caps the spend. |
 | Node.js 24, SQLite (built into Node), Express | Server, storage | Free, open source | One container, one data file. |
+| Vercel (Hobby plan), only for the public demo link | Hosting https://dairysathi.vercel.app | Free tier | Function instances keep their own temporary data, which resets. The free tier has usage limits (each phone checks for updates every 3 s). The product itself does not depend on Vercel: `docker compose up` runs anywhere. |
 
 The parser and the ledger are deterministic code, so money is never guessed. The only paid call is
 the optional Sarvam backup, and it can only restate a sentence; the rules and the family's "haan" decide.
@@ -204,7 +218,7 @@ the optional Sarvam backup, and it can only restate a sentence; the rules and th
 - The server re-checks every command before saving it (real customer, real dates, amounts and quantities in range), whatever the browser sends.
 
 - Speech recognition quality depends on the browser (Chrome/Edge). Firefox falls back to typing.
-- Browsers only allow the mic on a secure page: `http://localhost` on the same computer, or `https`. Opening `http://<computer-ip>:3000` on a phone shows the app but the mic is blocked (the app says so). To try voice on a phone, put it behind an https tunnel.
+- Browsers only allow the mic on a secure page: `http://localhost` on the same computer, or `https`. Opening `http://<computer-ip>:3000` on a phone shows the app but the mic is blocked (the app says so). To try voice on a phone, open the live link (https://dairysathi.vercel.app) or put your own copy behind https.
 - The phones stay in sync by polling every 3 seconds, which is fine for a family of 2–3. There is no login yet; the operator name is chosen on each phone.
 - Saving needs a connection to the server. Entries are not queued offline yet; the app says so when the connection drops.
 - WhatsApp sharing uses `wa.me` links and needs a human tap. Reading WhatsApp messages automatically is out of scope.

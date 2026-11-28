@@ -7,3 +7,6 @@ test
 *.md
 docs
 keys.txt
+.vercel
+api
+vercel.json
