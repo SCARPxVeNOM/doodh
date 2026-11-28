@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay, addDays, fmtMonth, fmtDate } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback } from './actions.js';
+import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback, customersReport, customersReadback, businessFacts } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
@@ -74,7 +74,13 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       const r = rephrase ? await rephrase(text, { customers, today: today() }) : { status: 'off' };
       const again = r.text && !r.status ? parseCommand(r.text, { customers, today: today() }) : null;
       if (again && gaps(again) < gaps(cmd)) cmd = { ...again, text, aiText: r.text };
-      else if (cmd.intent === 'unknown') aiStatus = r.status || 'not-understood';
+      else if (r.status === 'question' && rephrase.answer) {
+        // A question no form covers ("sabse purana grahak kaun hai?"): Sarvam answers it from the
+        // records, and every number in the answer must be one the records (or the question) hold.
+        const a = await rephrase.answer(text, { facts: businessFacts(db, today()), today: today() });
+        if (a.text) cmd = { text, intent: 'ask_ai', missing: [], customer: null, candidates: [], answer: a.text };
+        else if (cmd.intent === 'unknown') aiStatus = a.status || 'not-understood';
+      } else if (cmd.intent === 'unknown') aiStatus = r.status === 'question' ? 'not-understood' : r.status || 'not-understood';
     }
     const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }), req);
     res.json(aiStatus ? { ...out, aiStatus } : out);
@@ -121,6 +127,11 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     if (cmd.intent === 'bill' && cmd.customer) {
       p.bill = buildBill(cmd.customer.id, cmd.month, false, req);
       if (p.bill && !p.bill.empty) p.readback = billReadback(p.bill.customer.name, p.bill.statement);
+    }
+    // "Kitne grahak hain", "subah wale kaun hain", "kaun kaun band hai".
+    if (cmd.intent === 'query_customers') {
+      p.customers = customersReport(db, today());
+      p.readback = customersReadback(p.customers, { slot: cmd.slot, filter: cmd.filter, names: cmd.names });
     }
     // "Sabka hisaab kar do", "sabko receipt bhej do": every customer's bill for the month.
     if (cmd.intent === 'bill_all') {

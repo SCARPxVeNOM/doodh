@@ -133,7 +133,7 @@ const P = {
   // "...nahi diya": with "doodh" it is milk not delivered; with paise / "X ne" it is money not paid.
   notGiven: phrases(['nahi diya', 'nahin diya', 'nhi diya', 'nahi diye', 'nahin diye', 'nhi diye', 'nahi bheja', 'nahi bheje', 'nahi kiya', 'nahi kiye',
     'nahi mile', 'nahin mile', 'nahi aaye', 'nahi chukaya', 'nahi chukaye', 'nahi jama', 'not paid', 'didnt pay', 'did not pay']),
-  sales: phrases(['kamai', 'kamaai', 'kamaee', 'kamaya', 'income', 'earning', 'earnings', 'bikri', 'sale', 'sales', 'dhanda', 'dhandha', 'business']),
+  sales: phrases(['kamai', 'kamaai', 'kamaee', 'kamaya', 'kamaaya', 'kamaye', 'income', 'earning', 'earnings', 'bikri', 'sale', 'sales', 'dhanda', 'dhandha', 'business']),
   // "Kitna paisa aaya?": money received, not milk.
   collected: phrases(['aaya', 'aaye', 'aya', 'aye', 'mila', 'mile', 'jama', 'collection', 'vasool', 'wasool', 'vasooli', 'wasooli', 'received']),
   notReceived: phrases(['nahi mila', 'nahin mila', 'nhi mila', 'nahi aaya', 'nahin aaya', 'nhi aaya', 'mila hi nahi', 'missing', 'gayab', 'chori', 'nahi pahuncha', 'not received', 'did not get', 'didnt get', 'gaya hi nahi', 'nahi gaya', 'nahin gaya', 'pahuncha hi nahi', 'aaya hi nahi']),
@@ -155,7 +155,7 @@ const P = {
   qtyChangeVerb: phrases(['kar do', 'kardo', 'kar dena', 'kar diya', 'karna', 'dena', 'do', 'bhejna', 'chahiye', 'set']),
   // Questions about the delivery list need a question word, so "Ramesh ki delivery shaam ko kar do" stays a change.
   ask: phrases(['kisne', 'kisane', 'kitna', 'kitana', 'kitne', 'kitane', 'kitni', 'kitani', 'kiske', 'kisake', 'kis kis', 'kisko', 'kisako', 'kise', 'kinke', 'kinake', 'kaun', 'kon', 'batao', 'bataao', 'bataiye', 'bata do', 'dikhao', 'dikhaao', 'dikhaiye', 'sunao', 'sunaao', 'list', 'how much', 'how many', 'who is', 'who are', 'who all']),
-  milkWord: phrases(['doodh', 'dudh', 'milk', 'litre', 'liter', 'litar', 'ghar', 'jaana', 'jana', 'jayega', 'jaayega', 'jaega', 'jaenge', 'delivery', 'list', 'deliveri', 'dilivari', 'dilivery', 'route', 'bhejna', 'kamai', 'kamaai', 'kamaee', 'income', 'earning', 'becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'sold', 'sale']),
+  milkWord: phrases(['doodh', 'dudh', 'milk', 'litre', 'liter', 'litar', 'ghar', 'jaana', 'jana', 'jayega', 'jaayega', 'jaega', 'jaenge', 'delivery', 'list', 'deliveri', 'dilivari', 'dilivery', 'route', 'bhejna', 'kamai', 'kamaai', 'kamaee', 'kamaya', 'kamaaya', 'kamaye', 'income', 'earning', 'becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'sold', 'sale']),
   allCustomers: phrases(['sabka', 'sab ka', 'sabhi', 'sab customer', 'sab customers', 'sabhi customers', 'sab grahak', 'sabhi grahak', 'saare grahak',
     'saare customers', 'sare customers', 'sab ke', 'sabke', 'all', 'everyone', 'common', 'sabaka', 'sabako', 'sabake', 'sabko', 'sabhee', 'sabhi grahakon', 'grahakon', 'customers']),
   // "Skip hata do", "phir se shuru karo": a stop the family no longer wants.
@@ -180,6 +180,13 @@ const P = {
   phoneWord: phrases(['phone', 'fone', 'mobile', 'mobail', 'number', 'nambar', 'numbar', 'contact', 'whatsapp']),
   change: phrases(['badal', 'badlo', 'badle', 'badal do', 'badalke', 'badalkar', 'badal ke', 'badal kar', 'change', 'galat', 'sahi', 'theek', 'thik', 'update',
     'kar do', 'kardo', 'karo', 'kar dena', 'rakho', 'rakh do', 'likho', 'likh do', 'save']),
+  // "Amit ka hisaab clear kar do", "sab baaki chuka diya": the customer paid everything that was due.
+  settle: phrases(['clear', 'klear', 'kliyar', 'cliyar', 'settle', 'setal', 'chukta', 'chuka diya', 'chuka diye', 'chuka diyaa', 'chukaya', 'chukaye', 'chuka do',
+    'bhar diya', 'bhar diye', 'bhar do', 'saaf', 'paid in full', 'full payment', 'pura payment', 'poora payment']),
+  // Questions about the customer list: "total kitne log hain", "subah wale kaun hain", "grahakon ke naam".
+  people: phrases(['grahak', 'graahak', 'grahakon', 'grahako', 'customer', 'customers', 'kastamar', 'log', 'logon', 'logo', 'wale', 'members', 'naam', 'names']),
+  // "Amit ki details", "Amit ka sab kuch batao": everything about one customer.
+  details: phrases(['details', 'detail', 'jaankari', 'jankari', 'info', 'information', 'sab kuch', 'sabkuch', 'profile', 'poori jaankari']),
 };
 // Stop words for a stop that is not for a few days: "hamesha ke liye doodh mat dena", "ab se doodh band".
 const STOP_ONGOING = phrases(['hamesha', 'humesha', 'permanent', 'ab se', 'aage se']);
@@ -189,6 +196,25 @@ const EXTRA_TARGET = phrases(['extra', 'ekstra', 'eksatra', 'zyada wala', 'jyada
 const PAY_TARGET = phrases(['payment', 'pement', 'paisa', 'paise', 'rupaye', 'rupae', 'rupees', 'rupiya', 'rs', 'jama', 'cash', 'kaish', 'nakad', 'upi', 'gpay', 'phonepe', 'paytm']);
 const QTY_TARGET = phrases(['quantity', 'matra', 'maatra', 'badlav', 'badlaav', 'change']);
 const MILK_TALK = phrases(['doodh', 'dudh', 'milk', 'delivery']);
+// Words that make a sentence a question. A question is answered from the records, never saved.
+// ("kaha" is left out: "maine kaha" is "I said".)
+const QWORD = phrases(['kitna', 'kitne', 'kitni', 'kitana', 'kitane', 'kitani', 'kaun', 'kon', 'kaunsa', 'kaunse', 'konsa', 'kiska', 'kiski', 'kiske', 'kisko', 'kise', 'kisne',
+  'kis kis', 'kab', 'kahan', 'kyun', 'kyon', 'kya hai', 'hai kya', 'hain kya', 'kya hua', 'batao', 'bataao', 'bataiye', 'bata do', 'dikhao', 'dikhaao', 'dikhaiye', 'sunao',
+  'how many', 'how much', 'who', 'when', 'what']);
+// An order, not a question, even with a question word in it: "jitna kaha utna de do".
+const IMPERATIVE = phrases(['mat dena', 'mat do', 'kar do', 'kardo', 'kar dena', 'de dena', 'de do', 'bhej do', 'hata do', 'jodo', 'likho', 'likh do', 'band karo', 'band kar do']);
+// "Paid everything due": poora / saara with money words and a past verb.
+const FULL = phrases(['poora', 'pura', 'poori', 'puri', 'poore', 'pure', 'saara', 'sara', 'saari', 'sari', 'saare', 'sare', 'full', 'total', 'jitna baaki', 'sab baaki', 'sab paisa', 'sab paise']);
+const SETTLE_DONE = phrases(['kar diya', 'kar diye', 'de diya', 'de diye', 'aa gaya', 'aa gaye', 'mil gaya', 'mil gaye', 'ho gaya', 'ho gaye', 'kar do', 'kardo', 'kar dena']);
+// What a customer owes, asked in other words: "Amit se kitna lena hai", "Amit ka kitna hua".
+const OWE_Q = phrases(['hua', 'hue', 'bana', 'bane', 'banta', 'bante', 'lena', 'lene', 'nikalta', 'nikla']);
+// Days off or customers who stopped: "kaun kaun band hai", "kal kiski chhutti hai".
+const OFF_WORDS = phrases(['band', 'chhutti', 'chutti', 'skip', 'naga', 'nagha', 'nahi jayega', 'nahi jaega', 'nahi jaata']);
+const SABSE = phrases(['sabse', 'sab se', 'most', 'highest']);
+// "Sabse purana grahak kaun hai", "kitne grahak UPI se dete hain": more than a count. The rules
+// leave these to Sarvam AI, which answers from the records.
+const LIST_QUALIFIER = phrases(['sabse', 'sab se', 'purana', 'purane', 'purani', 'naya', 'naye', 'nayi', 'zyada', 'jyada', 'kam', 'upar', 'neeche', 'pehle', 'baad',
+  'upi', 'cash', 'phone', 'number', 'mobile', 'advance', 'most', 'least', 'oldest', 'newest']);
 
 const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha'].map(skel));
 
@@ -707,6 +733,11 @@ function editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustom
     needCustomer();
     return cmd;
   }
+  if (has(sk, P.details) && !phone && !has(sk, P.change)) {
+    cmd.intent = 'query_customer';
+    needCustomer();
+    return cmd;
+  }
   if (has(sk, P.phoneWord) && (phone || has(sk, P.change))) {
     cmd.intent = 'update_customer';
     cmd.field = 'phone';
@@ -859,8 +890,25 @@ export function parseCommand(text, { customers = [], today }) {
   const newSlot = slotWords.filter(({ i }) => !(/^(ki|ke|of)$/.test(sk[i + 1] || '') && INSTEAD.test(sk[i + 2] || '')));
   const slot = (newSlot[0] || slotWords[0])?.s ?? null;
   const q = findQuantity(sk);
+  const anyAmt = findAmount(sk);
+  const named = Boolean(cmd.customer || cmd.candidates.length || cmd.heardName);
+  // "Amit subah leta hai ya shaam?": both times with "ya" is a question too.
+  const slotChoice = slotWords.some((x) => x.s === 'morning') && slotWords.some((x) => x.s === 'evening') && sk.includes('ya');
+  const asking = (has(sk, QWORD) || slotChoice) && !has(sk, IMPERATIVE);
 
-  // 0. "Kal kitna doodh jaana hai?" — a question about the delivery list, answered aloud.
+  // 0. "Total kitne log hain", "subah wale kaun hain", "grahakon ke naam batao": the customer list itself.
+  const daySaid = findDates(sk, today, 'future');
+  if (!named && has(sk, P.people) && (asking || has(sk, phrases(['list', 'dikhao', 'batao'])) || has(sk, P.details))
+    && !anyAmt && !q && !isAddCustomer(sk) && ![P.payment, P.pending, P.bill, P.rate, LIST_QUALIFIER].some((l) => has(sk, l))
+    && !(has(sk, MILK_TALK) && (daySaid.dates.length || daySaid.start) && !has(sk, OFF_WORDS))) {
+    cmd.intent = 'query_customers';
+    cmd.slot = slot;
+    cmd.filter = has(sk, OFF_WORDS) ? 'stopped' : null;
+    cmd.names = has(sk, phrases(['naam', 'names', 'list', 'kaun', 'kon', 'who'])) || has(sk, P.details);
+    return cmd;
+  }
+
+  // 0a. "Kal kitna doodh jaana hai?" — a question about the delivery list, answered aloud.
   if (has(sk, P.ask) && has(sk, P.milkWord) && !q && !isAddCustomer(sk) && ![P.payment, P.pending, P.bill, P.rate, P.stop].some((l) => has(sk, l))) {
     cmd.intent = 'query_delivery';
     const when = findDates(sk, today, pastTense ? 'past' : 'future');
@@ -868,7 +916,7 @@ export function parseCommand(text, { customers = [], today }) {
     // "Kitna doodh becha?" with no day named means this month so far.
     const span = findPeriod(sk, today)
       || (when.dates.length > 1 ? { from: when.dates[0], to: when.dates.at(-1), label: null } : null)
-      || ((pastTense || has(sk, P.sales)) && !when.dates.length && !when.start ? { from: `${monthOf(today)}-01`, to: today, label: 'Is mahine' } : null);
+      || ((pastTense || has(sk, P.sales) || has(sk, SABSE)) && !when.dates.length && !when.start ? { from: `${monthOf(today)}-01`, to: today, label: 'Is mahine' } : null);
     if (span) { cmd.from = span.from; cmd.to = span.to; cmd.period = span.label; }
     else cmd.date = when.dates[0] || when.start || today;
     cmd.slot = span ? null : slot;
@@ -910,6 +958,20 @@ export function parseCommand(text, { customers = [], today }) {
   const edit = editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustomer });
   if (edit) return edit;
 
+  // "Amit Sharma ka clear kar do", "Amit ne poora payment kar diya": everything due was paid. The amount
+  // is the customer's balance, filled in from the records before the read-back. "Clear hai kya?" is a question.
+  const settleSaid = has(sk, P.settle) || (has(sk, FULL) && [P.payment, P.bill, P.pending].some((l) => has(sk, l)) && (pastTense || has(sk, MONEY_CAME) || has(sk, SETTLE_DONE)));
+  if (settleSaid && named && !anyAmt && !q && !has(sk, P.rate) && !has(sk, P.allCustomers) && !has(sk, QWORD) && !sk.includes('kya')) {
+    cmd.intent = 'payment';
+    cmd.full = true;
+    cmd.amount = null;
+    cmd.mode = has(sk, P.upi) && has(sk, P.cash) ? null : has(sk, P.upi) ? 'upi' : has(sk, P.cash) ? 'cash' : null;
+    cmd.date = findDates(sk, today, 'past').dates[0] || today;
+    needCustomer();
+    if (!cmd.mode) cmd.missing.push('mode');
+    return cmd;
+  }
+
   // 1. Who still owes money?
   if (has(sk, P.pending) && !findQuantity(sk)) {
     // "Ramesh ka kitna baaki hai": one customer named, so their own bill is the answer.
@@ -932,6 +994,30 @@ export function parseCommand(text, { customers = [], today }) {
     cmd.intent = 'bill';
     needCustomer();
     return cmd;
+  }
+
+  // 2b. A question is answered from the records, never saved: "Amit ne last payment kab kiya",
+  // "Amit subah leta hai ya shaam", "kaun kaun band hai", "kal kiski chhutti hai".
+  if (asking && !anyAmt && !q && !isAddCustomer(sk)) {
+    const when = findDates(sk, today, pastTense ? 'past' : 'future');
+    const day = when.dates[0] || when.start;
+    if (named) {
+      // "Ramesh ka kal skip hai kya": that customer's milk on that day.
+      if (day && (has(sk, OFF_WORDS) || has(sk, MILK_TALK) || slot)) { cmd.intent = 'query_delivery'; cmd.date = day; cmd.slot = null; needCustomer(); return cmd; }
+      // "Amit se kitna lena hai", "Amit ka kitna hua": what they owe.
+      if (has(sk, OWE_Q) && !has(sk, MILK_TALK)) { cmd.intent = 'bill'; cmd.month = billMonth(); cmd.send = false; needCustomer(); return cmd; }
+      cmd.intent = 'query_customer';
+      needCustomer();
+      return cmd;
+    }
+    if (has(sk, OFF_WORDS)) {
+      if (day) { cmd.intent = 'query_delivery'; cmd.date = day; cmd.slot = slot; return cmd; }
+      cmd.intent = 'query_customers';
+      cmd.filter = 'stopped';
+      cmd.slot = null;
+      cmd.names = true;
+      return cmd;
+    }
   }
 
   // 3. New customer
@@ -958,8 +1044,8 @@ export function parseCommand(text, { customers = [], today }) {
     return cmd;
   }
 
-  // 4. Rate change
-  if (has(sk, P.rate)) {
+  // 4. Rate change. "Kis kis ka rate 60 se zyada hai?" asks, it does not change anything.
+  if (has(sk, P.rate) && !(asking && !has(sk, P.change))) {
     cmd.intent = 'rate';
     const d = findDates(sk, today, 'future');
     const dateIdx = explicitDates(sk, today, 'future').map((e) => e.index);

@@ -6,6 +6,10 @@
 // read-back, and nothing is saved without their "haan". A restatement that adds a number the
 // person never said is refused.
 //
+// A question that none of the forms covers ("sabse purana grahak kaun hai?") gets a second call:
+// Sarvam answers it from a short summary of the records. Questions only, never a save, and an
+// answer with a number that is not in the records or the question is refused.
+//
 // Without SARVAM_API_KEY this module is off and the app works exactly as before.
 import { SarvamAIClient } from 'sarvamai';
 import { spokenNumbers } from './parser.js';
@@ -29,6 +33,7 @@ export const FORMS = [
   ['Milk not reached', 'not_received', ['<Naam> ko aaj doodh nahi mila']],
   // Money
   ['Payment received', 'payment', ['<Naam> ne 500 cash diye', '<Naam> ne 500 UPI kiye', '<Naam> ne 500 diye 3 tareekh ko']],
+  ['Paid everything due', 'payment', ['<Naam> ka poora hisaab clear ho gaya']],
   ['Rate change', 'rate', ['<Naam> ka rate 60 karna 1 December se']],
   ['Correct a payment', 'fix_payment', ['<Naam> ka 400 wala payment 450 tha', '<Naam> ka payment UPI nahi cash tha']],
   // Cancel or take back something already saved
@@ -44,7 +49,8 @@ export const FORMS = [
   ['Customer comes back', 'restart', ['<Naam> ko wapas jodo']],
   ['Phone change', 'update_customer', ['<Naam> ka phone number 9876501234 hai']],
   ['Name change', 'update_customer', ['<Naam> ka naam badal ke <Naya naam> kar do']],
-  ['Customer details', 'query_customer', ['<Naam> ka number kya hai?', '<Naam> ka rate kitna hai?']],
+  ['Customer details', 'query_customer', ['<Naam> ka number kya hai?', '<Naam> ka rate kitna hai?', '<Naam> ki details batao']],
+  ['Customer list', 'query_customers', ['Kitne grahak hain?', 'Subah wale grahak kaun hain?', 'Shaam wale grahak kaun hain?', 'Kaun kaun band hai?']],
   // Reading: bills, receipts, questions
   ['Bill / dues', 'bill', ['<Naam> ka bill dikhao', '<Naam> ko receipt bhej do']],
   ['Everyone\'s bills', 'bill_all', ['Sabka hisaab kar do', 'Sabko receipt bhej do']],
@@ -67,11 +73,14 @@ Rules:
 - A customer who no longer wants milk at all (moved away, stopped for good, "ab nahi lenge") is "<Naam> ne doodh lena band kar diya". One who was removed and wants milk again is "<Naam> ko wapas jodo".
 - Taking back or deleting an entry already made (galti, galat, hata do, mita do, cancel) uses the Cancel forms, with the amount or date they said; their own last entry is "abhi wala wapas lo".
 - A wrong amount or cash/UPI on a payment already made is "Correct a payment".
+- A customer who paid everything they owed (clear, settle, poora/saara baaki, chukta) is "Paid everything due", with no amount.
+- How many customers, who takes milk morning or evening, whose milk is stopped: "Customer list". Morning is subah; evening or night is shaam.
 - Someone new who wants milk (naye aaye hain, naya ghar, doodh shuru karna hai) is a New customer, even when the name is not in the known list.
 - Use the customer's name as said, without ji, bhaiya, didi, aunty, sahab; if it clearly means one of the known customers, use that name.
 - Only the first instruction if there are several.
+- Some other question about this dairy's own customers, milk or money that none of the forms fits (oldest customer, who has the highest rate, who paid by UPI...): reply exactly: QUESTION
 - If it is not about milk delivery, customers, payments, bills or fixing an entry, or you are unsure, reply exactly: UNKNOWN
-Reply with the single rewritten line only. No quotes, no explanation.`;
+Reply with the single rewritten line only: one of the example sentences with the name, date and amount filled in, never a form's label. No quotes, no explanation.`;
 
 const EXAMPLES = [
   ['Ramesh ji ke ghar kal koi nahi hoga', 'Ramesh ko kal doodh mat dena'],
@@ -85,10 +94,25 @@ const EXAMPLES = [
   ['சுரேஷ் கணக்கு எவ்வளவு ஆச்சு?', 'Suresh ka bill dikhao'],
   ['సురేష్ కి రేపు పాలు వద్దు', 'Suresh ko kal doodh mat dena'],
   ['ਅਮਿਤ ਨੇ 300 ਨਹੀਂ, 400 ਦਿੱਤੇ ਸੀ', 'Amit ka 300 wala payment 400 tha'],
+  ['সুরেশ সব টাকা মিটিয়ে দিয়েছে', 'Suresh ka poora hisaab clear ho gaya'],
+  ['ਕੁੱਲ ਕਿੰਨੇ ਗਾਹਕ ਹਨ?', 'Kitne grahak hain?'],
+  ['कोणाकोणाचे दूध बंद आहे?', 'Kaun kaun band hai?'],
+  ['ಸಂಜೆ ಯಾರಿಗೆ ಹಾಲು ಹೋಗುತ್ತದೆ?', 'Shaam wale grahak kaun hain?'],
+  ['Sabse purana grahak kaun hai?', 'QUESTION'],
+  ['Kis kis ka rate 60 se zyada hai?', 'QUESTION'],
   ['Suresh ji ko kal se double doodh chahiye', 'UNKNOWN'],
   ['आज मौसम अच्छा है', 'UNKNOWN'],
   ['রমেশকে কাল দুধ দিও না', 'Ramesh ko kal doodh mat dena'],
 ];
+
+const ANSWER_RULES = `You answer a question from a family that runs a home milk-delivery business, using ONLY the facts below (their own records).
+Reply in Roman Hinglish (English letters only), in one or two short sentences, the way they talk. Name the customers you mean.
+- Write every number exactly as it appears in the facts, in digits. Never add up, subtract, average or estimate. If the answer needs a figure that is not in the facts, give the names or the figures that are there instead.
+- Use only what the facts say. If they do not answer the question, reply exactly: UNKNOWN
+- Answer only; do not offer to change anything.`;
+
+// Numbers written in digits: "₹1,540", "6.75 litre", "12 Nov".
+const digits = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 
 /** Returns null when no key is set, so callers can say "key not set". */
 export function createRephraser({
@@ -144,7 +168,8 @@ export function createRephraser({
     }
 
     let out;
-    if (!line || /^unknown\b/i.test(line) || NOT_ROMAN.test(line)) out = { status: 'not-understood' };
+    if (/^question\b/i.test(line)) out = { status: 'question' };
+    else if (!line || /^unknown\b/i.test(line) || NOT_ROMAN.test(line)) out = { status: 'not-understood' };
     else {
       // Every number in the restatement must be one the person said.
       const said = spokenNumbers(text);
@@ -155,6 +180,46 @@ export function createRephraser({
     cache.set(key, out);
     return out;
   }
+
+  // A question no form covers, answered from the records. Every number in the answer must be in
+  // the facts or in the question: Sarvam looks things up, it never works out a new figure.
+  const answers = new Map();
+  rephrase.answer = async (text, { facts, today }) => {
+    const key = `${text.toLowerCase()}\n${facts}`;
+    if (answers.has(key)) return answers.get(key);
+    if (day !== today) { day = today; used = 0; }
+    if (used >= dailyLimit) return { status: 'unavailable', reason: 'daily limit' };
+    used++;
+    let line;
+    try {
+      const res = await sarvam.chat.completions({
+        model,
+        temperature: 0,
+        max_tokens: 160,
+        messages: [
+          { role: 'system', content: `${ANSWER_RULES}\n\nFacts:\n${facts}` },
+          { role: 'user', content: text },
+        ],
+      }, { timeoutInSeconds, maxRetries: 0 });
+      usage.calls++;
+      usage.input += res.usage?.prompt_tokens || 0;
+      usage.output += res.usage?.completion_tokens || 0;
+      line = String(res.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().replace(/^["“']+|["”']+$/g, '').slice(0, 400);
+    } catch (e) {
+      console.warn(`Sarvam AI unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
+      return { status: 'unavailable' };
+    }
+    let out;
+    if (!line || /^unknown\b/i.test(line) || NOT_ROMAN.test(line)) out = { status: 'not-understood' };
+    else {
+      const allowed = new Set([...digits(facts), ...digits(text), ...spokenNumbers(text)]);
+      const added = [...new Set([...digits(line), ...spokenNumbers(line)])].filter((n) => !allowed.has(n));
+      out = added.length ? { status: 'not-understood', reason: `added ${added.join(', ')}`, refused: line } : { text: line };
+    }
+    if (answers.size > 100) answers.delete(answers.keys().next().value);
+    answers.set(key, out);
+    return out;
+  };
 
   rephrase.model = model;
   rephrase.usage = usage;

@@ -90,6 +90,9 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 | "Ramesh ke 500 aaye" / "Ramesh ka rate kitna hai?" | A payment (asks cash or UPI); a question answered from Ramesh's details |
 | "Ramesh ko 1 December se 2 litre kar do" / "3 December se shaam ko dena" | Asks: *always, or only for some days?* Then saves from that date |
 | "Ramesh ko kal se doodh mat dena" | Asks: *how many days, or until told otherwise?* |
+| "Amit Sharma ka clear kar do" / "Amit ne poora payment kar diya" / "sab baaki chuka diya" | A payment of everything Amit owes today, worked out from the records: *"Amit Sharma se ₹4,040 mila… Poora baaki chuk gaya, hisaab clear."* Asks cash or UPI, then "haan". If nothing is owed it says so and saves nothing |
+| "Total kitne log hain?" / "Subah wale kaun hain?" / "Kaun kaun band hai?" | Answers from the customer list: *"Kul 10 grahak hain: 6 subah, 4 shaam. Roz 10.75 litre."*, with the names and a list on screen |
+| "Amit ne last payment kab kiya?" / "Amit ki details" / "Amit subah leta hai ya shaam?" | Answers: daily milk, rate, what is due, this month's payments and the last one. A question is answered, never saved |
 
 ### Change or take back anything by voice
 
@@ -133,6 +136,8 @@ If there is nothing matching ("Ramesh ka 999 wala payment cancel karo"), it says
    aaj/kal/parson, "agle N din", "13 se 15 tak", fuzzy customer names
                     │  not understood? (optional) Sarvam AI restates it in plain
                     │  Hinglish → the same rule parser reads it again
+                    │  (a question no form covers: Sarvam answers it from a summary
+                    │   of the records; any number not in the records is refused)
                     ▼
    Preview + spoken read-back → questions for missing fields → conflict checks
                     │   confirm ("haan")
@@ -207,10 +212,22 @@ form is read as the right action:
 | Change a payment, phone or name | "সুনীতার নতুন মোবাইল নম্বর 9876501234" (Bengali) | Sunita ka phone number 9876501234 hai |
 | Cancel an entry, take back the last save | "நான் இப்போது சொன்னது தவறு, அதை நீக்குங்கள்" (Tamil) | abhi wala wapas lo |
 | A customer leaves or comes back | "હરીશભાઈ શહેર છોડી ગયા, હવે દૂધ નહીં લે" (Gujarati) | Harish ne doodh lena band kar diya |
+| Everything due was paid | "অমিত সব টাকা মিটিয়ে দিয়েছে" (Bengali) | Amit ka poora hisaab clear ho gaya |
+| The customer list | "மாலையில் யார் யாருக்கு பால் போகிறது?" (Tamil) | Shaam wale grahak kaun hain? |
 
 With the real key, 16 such sentences (one or more per action, in Hinglish, Bengali, Gujarati, Tamil, Telugu and
 Punjabi) all came back as the right action, about 0.2 s each. If Sarvam answers in the person's own script
 instead of Roman letters, the app asks it once more; a reply that is still not Roman is not used.
+
+**Any other question about the dairy.** When a question fits none of the forms ("Sabse purana grahak
+kaun hai?", "Kitne grahak UPI se dete hain?", "Kis kis ka rate 60 se zyada hai?"), Sarvam says so, and the
+app makes a second call with a short summary of the records: each customer's milk, rate, what is due,
+this month's milk and payments, the last payment, and the day's delivery. Sarvam answers from that summary
+in one or two sentences, for example *"Kisi bhi grahak ka rate 60 se zyada nahi hai, kyunki sabka rate ₹60,
+₹55 ya ₹58 hai."* The card says the answer came from Sarvam. Phone numbers are not sent.
+These answers are only shown and spoken: an answer cannot be saved, and every number in it must be one
+that is in the records or the question. Sarvam may look a figure up but not work one out, so an answer
+with a total it calculated itself is refused.
 
 Sarvam never decides anything itself:
 - The rules still read the name, dates and amounts from the restated sentence, and the ledger does all the money.
@@ -219,9 +236,13 @@ Sarvam never decides anything itself:
 - If Sarvam is slow (more than 6 s), down, or out of credit, the app falls back to "samajh nahi aaya". Nothing breaks.
 - The Bolo screen says under the mic whether Sarvam AI is on. Without the key it asks for one: "Behtar nateejon ke liye Sarvam AI API key chahiye".
 
+With the real key, 13 more sentences about settling up, the customer list and open questions, in Bengali,
+Tamil, Telugu, Punjabi, Odia and Hinglish, all came back right. A cricket question was turned away as not
+about the dairy.
+
 On 21 hard sentences the rules alone could not read (casual phrasing, English, Marathi, Bengali, Tamil, Telugu,
 Gujarati, Punjabi, Kannada, Malayalam, off-topic talk), it got 16 right. It sent the other 5 back as "not understood"
-or asked a question. It saved nothing wrong. Each call took about 0.2 s and cost about ₹0.01.
+or asked a question. It saved nothing wrong. Each call took about 0.2 s and cost about ₹0.02.
 Results can vary a little from run to run.
 
 ## Project layout
@@ -229,7 +250,8 @@ Results can vary a little from run to run.
 ```
 server/
   parser.js    Hindi/Hinglish/Devanagari → structured command (no network)
-  ai.js        optional Sarvam AI backup: restates sentences the rules don't understand
+  ai.js        optional Sarvam AI backup: restates sentences the rules don't understand,
+               and answers other questions from a summary of the records
   actions.js   read-backs, clarifying questions, conflict checks, commits, voice cancel and undo
   ledger.js    deterministic billing engine
   bill.js      parchi lines and WhatsApp text
@@ -242,11 +264,13 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (one mic), Grahak (with Delivery), Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          74 tests: billing rules, PRD voice examples, API flows (undo, calendar,
+test/          81 tests: billing rules, PRD voice examples, API flows (undo, calendar,
                delivery questions, user-testing counts), voice edits (cancel, undo,
                corrections, stop and restart, customer details), one-sentence new
-               customers, everyone's hisaab and receipt PDFs, and every database
-               action through the Sarvam backup (with a stand-in, no key needed)
+               customers, everyone's hisaab and receipt PDFs, everyday phrasing
+               ("clear kar do", "kitne log hain", questions never saved), and every
+               database action and open question through the Sarvam backup (with a
+               stand-in, no key needed)
 ```
 
 ## What it depends on
@@ -256,12 +280,13 @@ test/          74 tests: billing rules, PRD voice examples, API flows (undo, cal
 | Browser speech recognition (Web Speech API, `hi-IN` / `en-IN`) | Turning speech into text | Free, built into Chrome, Edge and Safari | Chrome sends audio to Google's speech service, so it needs a connection, and the browser vendor controls quality and availability. Fallback: type, or dictate into the text box with any keyboard or Wispr Flow. The parser only needs text, so the speech engine can be swapped without touching billing. |
 | Browser speech synthesis | Speaking the read-back | Free, on the device | Voice quality varies by phone. The read-back is always shown on screen too. |
 | WhatsApp `wa.me` links | Sending bills, reminders and the delivery list | Free | Needs a human tap; no WhatsApp Business API, so nothing is sent automatically. |
-| Sarvam AI chat API (`sarvam-105b-conversations`), optional | Restating sentences the rules don't understand, including other Indian languages | About ₹0.01 per call (₹10 per 1M input tokens and ₹25 per 1M output tokens, introductory pricing). New accounts get ₹100 of free credit, about 10,000 calls. Only sentences the rules miss are sent. | Paid, outside service. The sentence and customer names go to Sarvam. If the key is missing, the service is down, credits run out (402) or rate limits hit (60 requests a minute on pay-as-you-go), the app falls back to the rules alone. `AI_DAILY_LIMIT` caps the spend. |
+| Sarvam AI chat API (`sarvam-105b-conversations`), optional | Restating sentences the rules don't understand, including other Indian languages, and answering other questions about the dairy from the records | About ₹0.02 per call (₹10 per 1M input tokens and ₹25 per 1M output tokens, introductory pricing); an open question takes two calls. New accounts get ₹100 of free credit, about 5,000 calls. Only sentences the rules miss are sent. | Paid, outside service. The sentence and customer names go to Sarvam; for an open question, also a summary of the records (milk, rates, dues, payments, not phone numbers), up to 200 customers. If the key is missing, the service is down, credits run out (402) or rate limits hit (60 requests a minute on pay-as-you-go), the app falls back to the rules alone. `AI_DAILY_LIMIT` caps the spend. |
 | Node.js 24, SQLite (built into Node), Express | Server, storage | Free, open source | One container, one data file. |
 | Vercel (Hobby plan), only for the public demo link | Hosting https://dairysathi.vercel.app | Free tier | Function instances keep their own temporary data, which resets. The free tier has usage limits (each phone checks for updates every 3 s). The product itself does not depend on Vercel: `docker compose up` runs anywhere. |
 
 The parser and the ledger are deterministic code, so money is never guessed. The only paid call is
-the optional Sarvam backup, and it can only restate a sentence; the rules and the family's "haan" decide.
+the optional Sarvam backup. It can only restate a sentence, or answer a question with figures already in
+the records; the rules and the family's "haan" decide what is saved.
 
 ## Known limits (prototype)
 

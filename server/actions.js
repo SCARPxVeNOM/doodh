@@ -274,7 +274,9 @@ export function readback(cmd) {
     case 'ongoing_slot': return `${who}: ${fmtDate(cmd.effective_from)} se roz ${slotHi(cmd.slot)} ko delivery.`;
     case 'rate': return `${cmd.all ? 'Common rate wale sab customers' : who}: ${fmtDate(cmd.effective_from || '')} se rate ${fmtRs(cmd.rate)}/litre. Pehle ki tareekhon par purana rate hi lagega.`;
     case 'not_received': return `${who}: ${d} ka doodh nahi mila — ${cmd.qty ? fmtQty(cmd.qty) : 'us din ki quantity'} ka charge nahi lagega (family approval ke baad).`;
-    case 'payment': return `${who} se ${fmtRs(cmd.amount)}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.`;
+    case 'payment': return `${who} se ${cmd.amount != null ? fmtRs(cmd.amount) : 'payment'}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.${cmd.full && cmd.amount != null ? ' Poora baaki chuk gaya, hisaab clear.' : ''}`;
+    case 'query_customers': return 'Grahakon ki list dekh rahe hain.';
+    case 'ask_ai': return cmd.answer || '';
     case 'add_customer': {
       const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
         cmd.rate ? `rate ${fmtRs(cmd.rate)}/litre` : null, cmd.phone ? `phone ${cmd.phone}` : null, `${fmtDate(cmd.start_date)} se`].filter(Boolean);
@@ -361,6 +363,9 @@ function checks(db, cmd, today) {
   return { warnings, conflicts };
 }
 
+// Answers to questions: shown and spoken straight away, nothing to save.
+const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'ask_ai']);
+
 export function preview(db, cmd, customers, today, opts = {}) {
   cmd = resolve(db, cmd, today, opts);
   const qs = questions(cmd, customers, today);
@@ -377,8 +382,12 @@ export function preview(db, cmd, customers, today, opts = {}) {
   if (ready && cmd.intent === 'stop' && cmd.alreadyFrom) return info(`${name} ka doodh ${fmtDate(cmd.alreadyFrom)} se pehle se band hai. Phir shuru karne ke liye "${name.split(' ')[0]} ko wapas jodo" boliye.`);
   if (ready && cmd.intent === 'restart' && !cmd.stopFrom) return info(`${name} ka doodh band nahi hai, roz jaata hai.`);
   if (ready && cmd.intent === 'update_customer' && cmd.oldValue != null && cmd.oldValue === (cmd.field === 'phone' ? cmd.phone : cmd.name)) return info(`${name} ka ${cmd.field === 'phone' ? 'phone number' : 'naam'} pehle se yahi hai.`);
+  // "Clear kar do" for someone who owes nothing: there is no payment to write.
+  if (cmd.intent === 'payment' && cmd.full && cmd.customer && cmd.amount == null && cmd.due != null) {
+    return info(cmd.due < -0.5 ? `${name} ka hisaab pehle se clear hai, ${fmtRs(-cmd.due)} advance jama hai.` : `${name} ka hisaab pehle se clear hai, kuch baaki nahi.`);
+  }
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
-  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: ['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer'].includes(cmd.intent) };
+  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: READ_ONLY.has(cmd.intent) };
 }
 
 function notFound(cmd) {
@@ -462,7 +471,18 @@ function resolve(db, cmd, today, { actor } = {}) {
       const c = customerSummary(db, cid, today);
       const money = c.balance > 0.5 ? `${fmtRs(c.balance)} baaki hai` : c.balance < -0.5 ? `${fmtRs(-c.balance)} advance jama hai` : 'hisaab clear hai';
       const milk = c.stoppedFrom ? `${fmtDate(c.stoppedFrom)} se doodh band hai` : `roz ${fmtQty(c.qty)} ${slotHi(c.slot)}, rate ${fmtRs(c.rate)}/litre`;
-      return { ...cmd, answer: `${c.name}: phone ${c.phone || 'likha nahi hai'}. ${milk[0].toUpperCase()}${milk.slice(1)}. ${money[0].toUpperCase()}${money.slice(1)}.` };
+      // "Amit ne last payment kab kiya", "is mahine kitna diya": the payments too.
+      const pays = db.prepare("SELECT date, amount, mode FROM payments WHERE customer_id=? AND status='confirmed' ORDER BY date DESC, id DESC").all(cid);
+      const month = round2(pays.filter((x) => monthOf(x.date) === monthOf(today)).reduce((t, x) => t + x.amount, 0));
+      const last = pays[0];
+      const paid = last ? ` Is mahine ${month > 0 ? `${fmtRs(month)} diye` : 'abhi tak kuch nahi diya'}. Aakhri payment ${fmtRs(last.amount)} ${last.mode === 'upi' ? 'UPI' : 'cash'}, ${fmtDate(last.date)} ko.` : ' Abhi tak koi payment nahi aaya.';
+      return { ...cmd, answer: `${c.name}: phone ${c.phone || 'likha nahi hai'}. ${milk[0].toUpperCase()}${milk.slice(1)}. ${money[0].toUpperCase()}${money.slice(1)}.${paid} Grahak ${fmtDate(c.start_date)} se.` };
+    }
+    case 'payment': {
+      if (!cmd.full) return cmd;
+      // "Clear kar do": the amount is everything due today.
+      const due = round2(customerSummary(db, cid, today).balance);
+      return due > 0.5 ? { ...cmd, amount: due, due } : { ...cmd, amount: null, due };
     }
     default:
       return cmd;
@@ -880,6 +900,97 @@ export function deliveryList(db, date) {
     out.totals[p.slot] = round2(out.totals[p.slot] + item.total);
   }
   return out;
+}
+
+// "Kitne grahak hain", "subah wale kaun hain", "kaun kaun band hai": the customer list, counted.
+export function customersReport(db, today) {
+  const list = db.prepare('SELECT id FROM customers WHERE active=1 ORDER BY name').all().map(({ id }) => customerSummary(db, id, today))
+    .map((c) => ({ id: c.id, name: c.name, phone: c.phone, qty: c.qty, slot: c.slot, rate: c.rate, stoppedFrom: c.stoppedFrom, balance: round2(c.balance), since: c.start_date }));
+  const on = list.filter((c) => !c.stoppedFrom);
+  const litres = (s) => round3(on.filter((c) => !s || c.slot === s).reduce((t, c) => t + (c.qty || 0), 0));
+  const off = deliveryList(db, today).skipped.map((i) => i.name);
+  return {
+    list, total: list.length, active: on.length,
+    morning: on.filter((c) => c.slot === 'morning').length, evening: on.filter((c) => c.slot === 'evening').length,
+    litres: { all: litres(null), morning: litres('morning'), evening: litres('evening') },
+    stopped: list.filter((c) => c.stoppedFrom), offToday: off,
+  };
+}
+
+export function customersReadback(rep, { slot = null, filter = null, names = false } = {}) {
+  const first = (n) => n.split(' ')[0];
+  const some = (arr, k = 12) => `${arr.slice(0, k).join(', ')}${arr.length > k ? ` aur ${arr.length - k} aur` : ''}`;
+  const g = (n) => `${n} grahak`;
+  if (!rep.total) return 'Abhi koi grahak nahi hai. "Naya grahak ..." bolkar jodiye.';
+  if (filter === 'stopped') {
+    const say = rep.stopped.length
+      ? `${rep.stopped.length} ${rep.stopped.length === 1 ? 'grahak ka' : 'grahakon ka'} doodh band hai: ${some(rep.stopped.map((c) => `${c.name} (${fmtDate(c.stoppedFrom)} se)`), 8)}.`
+      : 'Kisi grahak ka doodh band nahi hai, sabko roz jaata hai.';
+    return rep.offToday.length ? `${say} Aaj ki chhutti: ${some(rep.offToday.map(first), 8)}.` : say;
+  }
+  if (slot) {
+    const these = rep.list.filter((c) => !c.stoppedFrom && c.slot === slot);
+    if (!these.length) return `${slotHi(slot)[0].toUpperCase()}${slotHi(slot).slice(1)} ka koi grahak nahi hai.`;
+    return `${slotHi(slot)[0].toUpperCase()}${slotHi(slot).slice(1)} ke ${g(these.length)}: ${some(these.map((c) => first(c.name)))}. Roz ${rep.litres[slot]} litre.`;
+  }
+  let say = `Kul ${g(rep.total)} hain: ${rep.morning} subah, ${rep.evening} shaam${rep.stopped.length ? `, ${rep.stopped.length} ka doodh band` : ''}. Roz ${rep.litres.all} litre.`;
+  if (names) say += ` Naam: ${some(rep.list.map((c) => first(c.name)))}.`;
+  return say;
+}
+
+// Everything Sarvam AI may use to answer a question no form covers, as plain labelled lines. Its answer
+// may only use numbers from here (or from the question): it looks things up, it never works out a figure.
+// Phone numbers are left out: they are not needed to answer, and stay on this server.
+export function businessFacts(db, today, { maxCustomers = 200 } = {}) {
+  const rep = customersReport(db, today);
+  const month = { from: `${monthOf(today)}-01`, to: today };
+  const prev = prevMonth(monthOf(today));
+  const cur = salesReport(db, { ...month, today });
+  const old = salesReport(db, { from: `${prev}-01`, to: addDays(month.from, -1), today });
+  const byId = new Map(cur.rows.map((r) => [r.id, r]));
+  const owing = rep.list.filter((c) => c.balance > 0.5);
+  const ahead = rep.list.filter((c) => c.balance < -0.5);
+  const overdue = pendingList(db, today);
+  const rates = new Map();
+  for (const c of rep.list.filter((x) => !x.stoppedFrom)) rates.set(c.rate, (rates.get(c.rate) || 0) + 1);
+  const day = (d) => {
+    const x = deliveryList(db, d);
+    return `subah ${x.totals.morning} litre ${x.morning.length} ghar, shaam ${x.totals.evening} litre ${x.evening.length} ghar, chhutti: ${x.skipped.map((i) => i.name).join(', ') || 'koi nahi'}`;
+  };
+  const pays = db.prepare("SELECT customer_id, date, amount, mode FROM payments WHERE status='confirmed' ORDER BY date DESC, id DESC").all();
+  const lastPay = new Map();
+  for (const p of pays) if (!lastPay.has(p.customer_id)) lastPay.set(p.customer_id, p);
+  const names = (arr) => arr.map((c) => c.name).join(', ') || 'koi nahi';
+  const monthPays = pays.filter((p) => p.date >= month.from && p.date <= today);
+  const by = (mode) => names(rep.list.filter((c) => monthPays.some((p) => p.customer_id === c.id && p.mode === mode)));
+  const lines = [
+    `Aaj: ${fmtDate(today)} ${today.slice(0, 4)}.`,
+    `Grahak: ${rep.total} (subah ${rep.morning}, shaam ${rep.evening}, doodh band ${rep.stopped.length}).`,
+    `Doodh band wale grahak: ${rep.stopped.map((c) => `${c.name} (${fmtDate(c.stoppedFrom)} se)`).join(', ') || 'koi nahi'}.`,
+    `Roz ka regular doodh: ${rep.litres.all} litre (subah ${rep.litres.morning}, shaam ${rep.litres.evening}).`,
+    `Rate: ${[...rates].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${fmtRs(r)}/litre ${n} grahak`).join('; ') || 'koi nahi'}.`,
+    `Aaj ki delivery: ${day(today)}.`,
+    `Kal ki delivery: ${day(addDays(today, 1))}.`,
+    `Is mahine (${fmtSpan(month.from, month.to)}): doodh ${cur.litres} litre, ${fmtRs(cur.amount)} ka; payment aaye ${fmtRs(cur.received)}.`,
+    `Is mahine UPI se diya: ${by('upi')}. Cash se diya: ${by('cash')}.`,
+    `Pichhla mahina (${fmtMonth(prev)}): doodh ${old.litres} litre, ${fmtRs(old.amount)} ka; payment aaye ${fmtRs(old.received)}.`,
+    `Pichhle mahine tak ka baaki (jo ab mil jaana chahiye tha): ${fmtRs(round2(overdue.reduce((t, c) => t + c.due, 0)))}, ${overdue.length} grahakon ka.`,
+    `Kul baaki aaj tak (is mahine ka chalu doodh milakar): ${fmtRs(round2(owing.reduce((t, c) => t + c.balance, 0)))}, ${owing.length} grahakon ka.`,
+    `Advance jama (doodh se zyada paisa diya): ${ahead.map((c) => `${c.name} ${fmtRs(-c.balance)}`).join(', ') || 'kisi ka nahi'}.`,
+    'Har grahak:',
+    ...rep.list.slice(0, maxCustomers).map((c) => {
+      const m = byId.get(c.id);
+      const p = lastPay.get(c.id);
+      const due = overdue.find((o) => o.id === c.id);
+      return [`${c.name}: ${c.stoppedFrom ? `doodh band ${fmtDate(c.stoppedFrom)} se` : `roz ${c.qty} litre ${slotHi(c.slot)}`}`, `rate ${fmtRs(c.rate)}`, `grahak ${fmtDate(c.since)} se`,
+        c.balance > 0.5 ? `kul baaki ${fmtRs(c.balance)}` : c.balance < -0.5 ? `advance ${fmtRs(-c.balance)}` : 'hisaab clear',
+        `pichhle mahine tak ka baaki ${due ? fmtRs(due.due) : 'kuch nahi'}`,
+        `is mahine doodh ${m?.litres || 0} litre`, `is mahine diye ${fmtRs(m?.received || 0)}`,
+        `aakhri payment ${p ? `${fmtRs(p.amount)} ${p.mode === 'upi' ? 'UPI' : 'cash'} ${fmtDate(p.date)}` : 'koi nahi'}`].join(', ') + '.';
+    }),
+  ];
+  if (rep.list.length > maxCustomers) lines.push(`(Aur ${rep.list.length - maxCustomers} grahak, yahan nahi likhe.)`);
+  return lines.join('\n');
 }
 
 // What the app says back for read-only questions: the answer itself.

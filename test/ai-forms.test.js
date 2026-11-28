@@ -33,11 +33,32 @@ const SARVAM = {
   'రమేష్ ఖాతా చూపించు': 'Ramesh ka bill dikhao',
   'রমেশের মোবাইল নম্বর কত?': 'Ramesh ka number kya hai?',
   'எல்லோருடைய கணக்கையும் காட்டு': 'Sabka hisaab kar do',
+  'পূজা সব টাকা মিটিয়ে দিয়েছে': 'Pooja ka poora hisaab clear ho gaya',
+  'ਕੁੱਲ ਕਿੰਨੇ ਗਾਹਕ ਹਨ?': 'Kitne grahak hain?',
+  // Questions no form covers: Sarvam says QUESTION, then answers from the records.
+  'Kisne sabse zyada advance diya hai?': 'QUESTION',
+  'Kitne grahak UPI se dete hain?': 'QUESTION',
 };
+// The second call: an answer from the facts the app sends. The first uses a number from the facts;
+// the second makes one up, and must be refused.
+const ANSWERS = {
+  'Kisne sabse zyada advance diya hai?': (facts) => {
+    const due = facts.split('\n').find((l) => l.startsWith('Deepak Joshi:')).match(/kul baaki (₹[\d,.]+)/)[1];
+    return `Kisi ka advance nahi hai. Sabse zyada baaki Deepak Joshi ka hai, ${due}.`;
+  },
+  'Kitne grahak UPI se dete hain?': () => '7 grahak UPI se dete hain, kul ₹12,345.',
+};
+const facts = [];
 const client = {
   chat: { completions: async (req) => {
     const said = req.messages.at(-1).content;
     calls.push(said);
+    const sys = req.messages[0].content;
+    if (sys.startsWith('You answer a question')) {
+      const f = sys.split('Facts:\n')[1];
+      facts.push(f);
+      return { choices: [{ message: { content: ANSWERS[said]?.(f) ?? 'UNKNOWN' } }], usage: { prompt_tokens: 900, completion_tokens: 30 } };
+    }
     return { choices: [{ message: { content: SARVAM[said] ?? 'UNKNOWN' } }], usage: { prompt_tokens: 1200, completion_tokens: 12 } };
   } },
 };
@@ -85,7 +106,7 @@ test('every form Sarvam may answer with is one the rules read as the right actio
   }
   assert.ok(n >= 35);
   const actions = new Set(FORMS.map(([, intent]) => intent));
-  for (const i of ['add_customer', 'payment', 'extra', 'skip', 'rate', 'update_customer', 'fix_payment', 'cancel', 'undo_last', 'stop', 'restart', 'bill', 'bill_all', 'query_customer', 'query_pending', 'query_delivery']) {
+  for (const i of ['add_customer', 'payment', 'extra', 'skip', 'rate', 'update_customer', 'fix_payment', 'cancel', 'undo_last', 'stop', 'restart', 'bill', 'bill_all', 'query_customer', 'query_customers', 'query_pending', 'query_delivery']) {
     assert.ok(actions.has(i), `Sarvam is shown a form for ${i}`);
   }
 });
@@ -190,4 +211,35 @@ test('a reply in the person\'s own script is asked again once, in Roman letters'
 
   const stuck = createRephraser({ client: { chat: { completions: async () => ({ choices: [{ message: { content: 'దీపక్ కు పాలు' } }] }) } } });
   assert.equal((await stuck('దీపక్ కు పాలు', { customers: [], today: '2026-11-28' })).text, undefined, 'still not Roman: not used');
+});
+
+test('"paid everything" and "how many customers" in other languages go through Sarvam to the same answers', async () => {
+  const pooja = idOf('Pooja');
+  let r = await say('পূজা সব টাকা মিটিয়ে দিয়েছে', { mode: 'upi' });
+  assert.equal(r.p.command.intent, 'payment');
+  assert.equal(r.p.command.full, true);
+  assert.equal(r.out.ok, true);
+  const left = db.prepare("SELECT 1 FROM payments WHERE customer_id=? AND mode='upi' AND status='confirmed'").get(pooja);
+  assert.ok(left, 'saved as a UPI payment');
+
+  r = await say('ਕੁੱਲ ਕਿੰਨੇ ਗਾਹਕ ਹਨ?');
+  assert.equal(r.p.command.intent, 'query_customers');
+  assert.match(r.p.readback, /^Kul \d+ grahak hain/);
+});
+
+test('a question no form covers is answered from the records; an answer with a made-up number is refused', async () => {
+  const asked = calls.length;
+  let p = await post('/api/parse', { text: 'Kisne sabse zyada advance diya hai?' });
+  assert.equal(calls.length, asked + 2, 'one call to restate, one to answer');
+  assert.equal(p.command.intent, 'ask_ai');
+  assert.equal(p.readOnly, true);
+  assert.match(p.readback, /^Kisi ka advance nahi hai\. Sabse zyada baaki Deepak Joshi ka hai, ₹[\d,.]+\.$/);
+  const f = facts.at(-1);
+  assert.match(f, /^Grahak: \d+ \(subah \d+, shaam \d+, doodh band \d+\)\.$/m);
+  assert.doesNotMatch(f, /98765\d{5}/, 'phone numbers are not sent to Sarvam');
+  assert.equal((await post('/api/commit', { command: p.command })).ok, false, 'an answer cannot be saved');
+
+  p = await post('/api/parse', { text: 'Kitne grahak UPI se dete hain?' });
+  assert.equal(p.command.intent, 'unknown', '7 and 12,345 are not in the records');
+  assert.equal(p.aiStatus, 'not-understood');
 });

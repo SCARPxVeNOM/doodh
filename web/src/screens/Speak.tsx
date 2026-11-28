@@ -266,7 +266,7 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
           meta.ai.enabled ? (
             <p className="ai-status on" role="status">
               <Sparkles aria-hidden="true" />
-              <span><strong>Sarvam AI chalu.</strong> Alag tarah se kahi baat aur doosri Indian bhashayein bhi samajh leta hai.</span>
+              <span><strong>Sarvam AI chalu.</strong> Alag tarah se kahi baat, doosri Indian bhashayein aur hisaab ke sawaal bhi samajh leta hai.</span>
             </p>
           ) : (
             <div className="ai-status off" role="status">

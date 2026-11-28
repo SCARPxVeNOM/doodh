@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Wallet, HelpCircle,
+  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -34,6 +34,8 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   restart: { label: 'Doodh phir shuru', icon: UserCheck },
   update_customer: { label: 'Grahak ki jaankari badalna', icon: PenLine },
   query_customer: { label: 'Grahak ki jaankari', icon: Contact },
+  query_customers: { label: 'Grahakon ki list', icon: Users },
+  ask_ai: { label: 'Sarvam AI ka jawab', icon: Sparkles },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
 
@@ -166,6 +168,23 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
             ))}
           </ul>
         ) : <p className="muted">Pichhle mahine tak sabka paisa aa gaya hai.</p>
+      )}
+
+      {c.intent === 'query_customers' && p.customers && p.customers.list.length > 0 && (
+        <ul className="dues sales" aria-label="Grahak">
+          {p.customers.list
+            .filter((r) => (c.filter === 'stopped' ? r.stoppedFrom : !c.slot || (r.slot === c.slot && !r.stoppedFrom)))
+            .map((r) => (
+              <li key={r.id}>
+                <div><strong>{r.name}</strong><div className="faint small">{r.stoppedFrom ? `${fmtDate(r.stoppedFrom)} se band` : `${fmtDate(r.since)} se grahak`}</div></div>
+                <span className="num">{r.stoppedFrom || r.qty == null ? '—' : `${qtyShort(r.qty)} L`}</span>
+                <span className="num">{r.stoppedFrom ? 'Band' : r.slot ? slotLabel(r.slot) : '—'}</span>
+              </li>
+            ))}
+        </ul>
+      )}
+      {c.intent === 'ask_ai' && (
+        <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Yeh jawab Sarvam AI ne aapke hi record se diya hai. Har number record mein hai; zaroori ho to Grahak page par dekh lijiye.</span></p>
       )}
 
       {c.heardName && !c.customer && (

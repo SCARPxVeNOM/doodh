@@ -3,7 +3,8 @@ export type Slot = 'morning' | 'evening';
 export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
   | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
-  | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer';
+  | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
+  | 'query_customers' | 'ask_ai';
 
 export interface Command {
   text?: string;
@@ -42,6 +43,14 @@ export interface Command {
   leaving?: boolean;
   /** "...receipt bhej do": the bill is to be sent, not only shown. */
   send?: boolean;
+  /** "Clear kar do": the payment is everything due; `due` is what the records said was owed. */
+  full?: boolean;
+  due?: number;
+  /** The customer list: only stopped ones, and whether to read the names out. */
+  filter?: 'stopped' | null;
+  names?: boolean;
+  /** A question no form covers, answered by Sarvam AI from the records. */
+  answer?: string;
   /** Set when the rules missed the sentence and Sarvam AI restated it in Hinglish the rules understood. */
   aiText?: string;
 }
@@ -83,6 +92,12 @@ export interface MonthBills {
   totals: { customers: number; charges: number; paid: number; due: number; owing: number; noPhone: number; sent: number };
 }
 
+export interface CustomerRow { id: number; name: string; phone?: string | null; qty: number | null; slot: Slot | null; rate: number | null; stoppedFrom: string | null; balance: number; since: string }
+export interface CustomersReport {
+  list: CustomerRow[]; total: number; active: number; morning: number; evening: number;
+  litres: { all: number; morning: number; evening: number }; stopped: CustomerRow[]; offToday: string[];
+}
+
 export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string | null }
 
 export interface Preview {
@@ -98,6 +113,7 @@ export interface Preview {
   bills?: MonthBills;
   pending?: PendingRow[];
   delivery?: DeliveryDay;
+  customers?: CustomersReport;
   sales?: SalesReport;
   /** Only when the intent is still unknown: why the Sarvam AI backup did not help. */
   aiStatus?: 'off' | 'unavailable' | 'not-understood';
