@@ -51,6 +51,8 @@ export const FORMS = [
   ['Name change', 'update_customer', ['<Naam> ka naam badal ke <Naya naam> kar do']],
   ['Customer details', 'query_customer', ['<Naam> ka number kya hai?', '<Naam> ka rate kitna hai?', '<Naam> ki details batao']],
   ['Customer list', 'query_customers', ['Kitne grahak hain?', 'Subah wale grahak kaun hain?', 'Shaam wale grahak kaun hain?', 'Kaun kaun band hai?']],
+  ['Some customers picked out', 'query_list', ['Kis kis ka rate 60 se zyada hai?', 'Sabse purana grahak kaun hai?', 'Kaun UPI se deta hai?', 'Kisne advance diya hai?',
+    'Sabse zyada doodh kaun leta hai?', 'Kiska phone number nahi hai?']],
   // Reading: bills, receipts, questions
   ['Bill / dues', 'bill', ['<Naam> ka bill dikhao', '<Naam> ko receipt bhej do']],
   ['Everyone\'s bills', 'bill_all', ['Sabka hisaab kar do', 'Sabko receipt bhej do']],

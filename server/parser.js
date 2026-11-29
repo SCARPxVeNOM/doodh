@@ -97,7 +97,7 @@ const FRACTION_SKEL = new Map(Object.entries(FRACTIONS).map(([w, n]) => [skel(w)
 const MODIFIERS = { sava: 0.25, sawa: 0.25, sadhe: 0.5, saadhe: 0.5, paune: -0.25 };
 const MODIFIER_SKEL = new Map(Object.entries(MODIFIERS).map(([w, n]) => [skel(w), n]));
 
-const UNIT_L = new Set(['litre', 'liter', 'litr', 'ltr', 'lt', 'l', 'leetar', 'litar', 'kilo', 'kg'].map(skel));
+const UNIT_L = new Set(['litre', 'liter', 'litr', 'ltr', 'lt', 'l', 'leetar', 'litar', 'kilo', 'kg', 'litres', 'liters', 'ltrs', 'kilos'].map(skel));
 const UNIT_ML = new Set(['ml', 'mili', 'millilitre', 'milliliter'].map(skel));
 
 const MONTHS = [
@@ -130,6 +130,16 @@ const P = {
     'doodh chhod do', 'doodh chod do', 'doodh chhodna', 'doodh chhod dena', 'doodh roko', 'doodh rok do',
     'nahi jayega', 'nahin jayega', 'nahi jaega', 'nahi jaana', 'nahi bhejna hai',
     'dont give', 'do not give', 'dont send', 'do not send', 'dont deliver', 'do not deliver', 'no milk', 'stop milk', 'not needed', 'dont need', 'do not need', 'dont want']),
+  // Nobody home, so no milk: "Rakesh ji ke ghar parso koi nahi rahega", "Kavita mayke ja rahi hai", "kal mat aana".
+  away: phrases(['koi nahi rahega', 'koi nahi rahegi', 'koi nahi rahenge', 'koi nahi hoga', 'koi nahi hogi', 'koi nahi honge', 'koi nahi hai', 'koi nahi milega',
+    'ghar pe nahi', 'ghar par nahi', 'ghar nahi honge', 'ghar nahi hoga', 'ghar nahi rahenge', 'ghar band', 'ghar pe tala', 'tala laga', 'tala lagega', 'tala lagenge',
+    'tala rahega', 'tala hai', 'lock rahega', 'lock hai', 'nahi honge', 'nahin honge', 'nahi hongi', 'nahi hoga', 'nahi hogi', 'nahi rahenge', 'nahi rahega', 'nahi rahegi',
+    'bahar hain', 'bahar hai', 'bahar honge', 'bahar hoga', 'bahar hogi', 'bahar rahenge', 'bahar rahega', 'bahar rahegi', 'bahar gaye', 'bahar gayi', 'bahar gaya',
+    'gaon ja', 'gaon gaye', 'gaon gayi', 'gaon gaya', 'mayke ja', 'mayke gayi', 'mayke gai', 'sasural ja', 'sasural gayi', 'shaadi mein ja', 'shadi me ja',
+    'tour pe', 'tour par', 'safar pe', 'yatra pe', 'yatra par', 'teerth', 'out of town', 'not at home', 'not home', 'away', 'travelling', 'traveling', 'on leave',
+    'mat jaana', 'mat jana', 'mat aana', 'mat ana', 'mat aaiye', 'mat jaiye', 'mat aaye', 'mat aayein', 'mat aana hai',
+    'rok dena', 'rok do', 'roko', 'rokna', 'rok dijiye', 'rok ke rakhna', 'doodh nahi', 'dudh nahi', 'no delivery', 'band rakhna', 'band rakho',
+    'zarurat nahi', 'zaroorat nahi', 'jarurat nahi', 'jaroorat nahi', 'need nahi', 'doodh rehne do', 'doodh rahne do', 'doodh rehne dena']),
   // "...nahi diya": with "doodh" it is milk not delivered; with paise / "X ne" it is money not paid.
   notGiven: phrases(['nahi diya', 'nahin diya', 'nhi diya', 'nahi diye', 'nahin diye', 'nhi diye', 'nahi bheja', 'nahi bheje', 'nahi kiya', 'nahi kiye',
     'nahi mile', 'nahin mile', 'nahi aaye', 'nahi chukaya', 'nahi chukaye', 'nahi jama', 'not paid', 'didnt pay', 'did not pay']),
@@ -139,14 +149,17 @@ const P = {
   notReceived: phrases(['nahi mila', 'nahin mila', 'nhi mila', 'nahi aaya', 'nahin aaya', 'nhi aaya', 'mila hi nahi', 'missing', 'gayab', 'chori', 'nahi pahuncha', 'not received', 'did not get', 'didnt get', 'gaya hi nahi', 'nahi gaya', 'nahin gaya', 'pahuncha hi nahi', 'aaya hi nahi']),
   extra: phrases(['extra', 'ekstra', 'eksatra', 'zyada', 'jyada', 'jada', 'adhik', 'aur', 'more', 'additional', 'alag se']),
   comp: phrases(['compensation', 'muavza', 'muavaza', 'badle', 'badle mein', 'bharpai', 'bharpaai', 'free', 'muft', 'chhoota', 'choota', 'chhute', 'chute', 'adjust', 'kami', 'bina paise']),
-  paid: phrases(['paid', 'paise wala', 'paise lagenge', 'charge', 'bill mein', 'bill me', 'bill main', 'kharid', 'paisa lena', 'paise lena']),
+  paid: phrases(['paid', 'paise wala', 'paise lagenge', 'charge', 'bill mein', 'bill me', 'bill main', 'kharid', 'paisa lena', 'paise lena', 'paise lenge', 'paisa lenge',
+    'paise lene', 'paise denge', 'paise dega', 'paise degi', 'hisaab mein jod', 'hisab me jod', 'khate mein', 'khate me', 'khata mein']),
   pastVerb: phrases(['diya', 'diye', 'de diya', 'de diye', 'diya tha', 'gaya', 'mila', 'mile', 'aaya', 'received', 'liya', 'liye', 'tha', 'thi', 'the', 'bheja', 'bheje', 'ho gaya', 'kiya', 'kiye', 'gave', 'paid', 'becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'sold']),
   payment: phrases(['rupaye', 'rupae', 'rupye', 'kaish', 'kesh', 'yupiai', 'rupay', 'rupees', 'rupee', 'rupiya', 'rs', 'inr', 'payment', 'paisa', 'paise', 'jama', 'cash', 'nakad', 'nagad', 'upi', 'gpay', 'google pay', 'phonepe', 'phone pe', 'paytm', 'online']),
   cash: phrases(['cash', 'kaish', 'kesh', 'kash', 'nakad', 'nagad', 'haath mein', 'hath me']),
   upi: phrases(['upi', 'yupiai', 'yu pi ai', 'yupi', 'gpay', 'google pay', 'phonepe', 'phone pe', 'paytm', 'online', 'onalaain', 'onlain', 'transfer', 'account mein', 'qr', 'scan']),
   rate: phrases(['rate', 'ret', 'bhav', 'bhaav', 'daam', 'dam', 'keemat', 'kimat', 'price', 'per litre']),
-  pending: phrases(['pending', 'baaki', 'baki', 'bakaya', 'bakaaya', 'udhaar', 'udhar', 'outstanding', 'due', 'kitna dena', 'kisne nahi diya', 'kiska payment', 'kis ka payment', 'balance']),
-  bill: phrases(['parchi', 'parchee', 'bill', 'hisab', 'hisaab', 'invoice', 'statement', 'receipt', 'reciept', 'rasid', 'raseed', 'rasheed', 'risit', 'riseet', 'khata', 'khaata', 'khate', 'account', 'ledger', 'udhaar', 'udhar']),
+  pending: phrases(['pending', 'baaki', 'baki', 'bakaya', 'bakaaya', 'udhaar', 'udhar', 'outstanding', 'due', 'kitna dena', 'kisne nahi diya', 'kiska payment', 'kis ka payment', 'balance',
+    'not paid', 'has not paid', 'havent paid', 'hasnt paid', 'unpaid', 'owes', 'owe', 'dues']),
+  bill: phrases(['parchi', 'parchee', 'bill', 'hisab', 'hisaab', 'invoice', 'statement', 'receipt', 'reciept', 'rasid', 'raseed', 'rasheed', 'risit', 'riseet', 'khata', 'khaata', 'khate', 'account', 'ledger', 'udhaar', 'udhar',
+    'reminder', 'remind', 'yaad dila', 'yaad dilao', 'yaad dilana', 'yad dilao', 'tagada', 'takaza', 'taqaza']),
   send: phrases(['bhej', 'bhejo', 'bhej do', 'bhejna', 'bhejiye', 'bhejdo', 'send', 'share', 'forward', 'de do', 'pahuncha do']),
   addCustomer: phrases(['naya customer', 'new customer', 'naya grahak', 'naye customer', 'naya graahak', 'add customer', 'customer add', 'customer jodo', 'grahak jodo']),
   evening: phrases(['shaam', 'sham', 'shyam', 'shyaam', 'evening', 'raat', 'sanjh', 'shamko']),
@@ -161,7 +174,9 @@ const P = {
   // "Skip hata do", "phir se shuru karo": a stop the family no longer wants.
   resume: phrases(['skip cancel', 'skip hata', 'skip hatao', 'skip hata do', 'skip mat karo', 'skip band', 'band hata', 'band hatao', 'band hata do',
     'band khatam', 'phir se shuru', 'fir se shuru', 'dobara shuru', 'wapas shuru', 'vapas shuru', 'shuru karo', 'shuru kar do', 'shuru kardo',
-    'chalu karo', 'chalu kar do', 'resume', 'restart', 'start again', 'wapas aa gaye', 'vapas aa gaye', 'laut aaye', 'laut aaye hain']),
+    'chalu karo', 'chalu kar do', 'resume', 'restart', 'start again', 'wapas aa gaye', 'vapas aa gaye', 'laut aaye', 'laut aaye hain',
+    'wapas aa gayi', 'vapas aa gayi', 'wapas aa gaya', 'vapas aa gaya', 'laut aayi', 'laut aaya', 'laut aa gaye', 'laut aa gayi', 'laut aa gaya',
+    'aa gaye wapas', 'aa gayi wapas', 'doodh shuru', 'dudh shuru', 'phir se dena', 'fir se dena', 'dobara dena', 'phir se bhejna', 'fir se bhejna', 'came back', 'is back', 'back home']),
   less: phrases(['kam', 'kum', 'less', 'ghata', 'ghatao', 'ghata do']),
   // Taking back something already saved: "payment cancel karo", "extra hata do", "abhi wala wapas lo".
   // Devanagari "कैंसल / कैंसिल" comes back as "kainsal / kainsil".
@@ -174,6 +189,8 @@ const P = {
     'customer delete', 'grahak delete', 'customer band', 'grahak band', 'naam hata', 'naam hatao', 'naam kaat', 'naam kat', 'naam kato', 'khata band', 'account band',
     'connection band', 'hamesha ke liye band', 'hamesha band', 'doodh lena band', 'lena band kar diya', 'lena band kar diye', 'ab doodh nahi lenge', 'ab doodh nahi lega',
     'ab doodh nahi legi', 'ab nahi lenge', 'doodh chhod diya', 'doodh chod diya', 'shift ho gaye', 'shift ho gaya', 'shift ho gayi', 'ghar chhod diya', 'ghar badal liya',
+    'shahar chhod', 'shehar chhod', 'sheher chhod', 'city chhod', 'colony chhod', 'mohalla chhod', 'muhalla chhod', 'gali chhod', 'society chhod', 'chhod ke chale', 'chhod kar chale',
+    'chhodke chale', 'ghar khali', 'makaan khali', 'ab yahan nahi rehte', 'ab yahan nahi rahte', 'moved out', 'moved away', 'left town', 'left the city',
     'jab tak na bolein', 'jab tak na bole', 'jab tak na kahein', 'agle order tak', 'agla order tak']),
   restart: phrases(['wapas jodo', 'vapas jodo', 'wapas jod do', 'vapas jod do', 'dobara jodo', 'phir se jodo', 'fir se jodo', 'wapas add', 'vapas add', 'dobara add',
     'list mein wapas', 'list me wapas', 'wapas list', 'phir se doodh lena', 'dobara doodh lena', 'doodh lena shuru', 'lena shuru', 'phir se lenge', 'dobara lenge', 'wapas lenge']),
@@ -182,7 +199,8 @@ const P = {
     'kar do', 'kardo', 'karo', 'kar dena', 'rakho', 'rakh do', 'likho', 'likh do', 'save']),
   // "Amit ka hisaab clear kar do", "sab baaki chuka diya": the customer paid everything that was due.
   settle: phrases(['clear', 'klear', 'kliyar', 'cliyar', 'settle', 'setal', 'chukta', 'chuka diya', 'chuka diye', 'chuka diyaa', 'chukaya', 'chukaye', 'chuka do',
-    'bhar diya', 'bhar diye', 'bhar do', 'saaf', 'paid in full', 'full payment', 'pura payment', 'poora payment']),
+    'bhar diya', 'bhar diye', 'bhar do', 'saaf', 'paid in full', 'full payment', 'pura payment', 'poora payment',
+    'hisaab barabar', 'hisab barabar', 'sab barabar', 'barabar ho gaya', 'barabar kar diya', 'barabar kar do', 'hisaab khatam', 'hisab khatam', 'nil ho gaya']),
   // Questions about the customer list: "total kitne log hain", "subah wale kaun hain", "grahakon ke naam".
   people: phrases(['grahak', 'graahak', 'grahakon', 'grahako', 'customer', 'customers', 'kastamar', 'log', 'logon', 'logo', 'wale', 'members', 'naam', 'names']),
   // "Amit ki details", "Amit ka sab kuch batao": everything about one customer.
@@ -211,10 +229,74 @@ const OWE_Q = phrases(['hua', 'hue', 'bana', 'bane', 'banta', 'bante', 'lena', '
 // Days off or customers who stopped: "kaun kaun band hai", "kal kiski chhutti hai".
 const OFF_WORDS = phrases(['band', 'chhutti', 'chutti', 'skip', 'naga', 'nagha', 'nahi jayega', 'nahi jaega', 'nahi jaata']);
 const SABSE = phrases(['sabse', 'sab se', 'most', 'highest']);
-// "Sabse purana grahak kaun hai", "kitne grahak UPI se dete hain": more than a count. The rules
-// leave these to Sarvam AI, which answers from the records.
+// "Sabse purana grahak kaun hai", "kitne grahak UPI se dete hain": more than a count of the list.
+// listQuestion() below picks these out of the records.
 const LIST_QUALIFIER = phrases(['sabse', 'sab se', 'purana', 'purane', 'purani', 'naya', 'naye', 'nayi', 'zyada', 'jyada', 'kam', 'upar', 'neeche', 'pehle', 'baad',
   'upi', 'cash', 'phone', 'number', 'mobile', 'advance', 'most', 'least', 'oldest', 'newest']);
+
+/* ---------------- Questions that pick customers out of the list ---------------- */
+
+// "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai", "kaun UPI se deta hai", "kisne advance
+// diya hai", "sabse kam doodh kisko jaata hai", "kiska number nahi likha". Answered from the records.
+const WHO_Q = phrases(['kaun', 'kon', 'kis kis', 'kisne', 'kisane', 'kiska', 'kiski', 'kiske', 'kisko', 'kise', 'kinka', 'kinki', 'kinke', 'kinhone', 'kitne', 'kitane',
+  'kaunse', 'kaunsa', 'konse', 'konsa', 'kaun kaun', 'who', 'whose', 'which', 'how many', 'list', 'naam', 'names', 'batao', 'bataiye', 'bata do', 'dikhao']);
+// Something done every day: "kaun shaam ko leta hai", "kisko 2 litre jaata hai".
+const HABIT = phrases(['leta', 'leti', 'lete', 'lenge', 'jata', 'jati', 'jate', 'mangta', 'mangti', 'mangte', 'mangate', 'chahiye', 'takes', 'gets']);
+const COUNT_Q = phrases(['kitne', 'kitane', 'kitni', 'how many']);
+const MOST = phrases(['sabse zyada', 'sab se zyada', 'sabse adhik', 'sabse upar', 'sabse bada', 'sabse badi', 'sabse mehnga', 'sabse mehenga', 'sabse uncha', 'sabse unchi',
+  'most', 'highest', 'maximum', 'max', 'top']);
+const LEAST = phrases(['sabse kam', 'sab se kam', 'sabse kum', 'sabse neeche', 'sabse chhota', 'sabse chhoti', 'sabse sasta', 'sabse sasti', 'least', 'lowest', 'minimum', 'min']);
+const OLDEST = phrases(['sabse purana', 'sabse purane', 'sabse purani', 'sab se purana', 'sab se purane', 'oldest', 'sabse pehle jude', 'sabse pehle juda', 'sabse pehle judi',
+  'pehla grahak', 'purana grahak', 'purane grahak', 'purana customer', 'purane customer']);
+const NEWEST = phrases(['sabse naya', 'sabse naye', 'sabse nayi', 'sab se naya', 'sab se naye', 'newest', 'sabse baad mein', 'sabse latest', 'naye grahak', 'naya grahak',
+  'naye customer', 'naya customer', 'nayi grahak', 'haal mein jude', 'abhi jude', 'recently', 'latest grahak']);
+const ADVANCE = phrases(['advance', 'advans', 'edvans', 'adwans', 'agrim', 'pehle se jama', 'zyada paise diye', 'zyada paisa diya', 'paise pehle diye']);
+const NO_WORD = phrases(['nahi', 'nahin', 'nhi', 'bina', 'missing', 'no', 'without']);
+const MORE_W = phrases(['zyada', 'adhik', 'upar', 'oopar', 'above', 'more', 'jada', 'greater', 'over']);
+const LESS_W = phrases(['kam', 'kum', 'neeche', 'niche', 'below', 'less', 'under']);
+
+// "60 se zyada", "1 litre se kam", "60 ya usse upar", "above 60".
+function compareAt(sk, index, len) {
+  const after = sk.slice(index + len, index + len + 4);
+  const before = sk.slice(Math.max(0, index - 2), index);
+  const orEqual = has(after, phrases(['ya', 'or', 'aur']));
+  if (has(after, MORE_W) || has(before, phrases(['above', 'over', 'more than', 'greater than']))) return orEqual ? 'gte' : 'gt';
+  if (has(after, LESS_W) || has(before, phrases(['below', 'under', 'less than']))) return orEqual ? 'lte' : 'lt';
+  return 'eq';
+}
+
+function listQuestion(sk, { today, q, pastTense, slot, addSaid }) {
+  if (!has(sk, WHO_Q)) return null;
+  const out = { intent: 'query_list', missing: [], customer: null, candidates: [], slot, count: has(sk, COUNT_Q) };
+  const pick = has(sk, MOST) ? 'max' : has(sk, LEAST) ? 'min' : null;
+  // A day or a stretch of days narrows what is looked at: "aaj kisne UPI se diya", "is mahine sabse zyada doodh kisne liya".
+  const period = findPeriod(sk, today);
+  const when = findDates(sk, today, pastTense ? 'past' : 'future');
+  const day = when.dates.length === 1 ? when.dates[0] : null;
+  const dateIdx = explicitDates(sk, today, pastTense ? 'past' : 'future').map((e) => e.index);
+  const amt = findAmount(sk, { exclude: [...dateIdx, ...(q ? Array.from({ length: q.len }, (_, k) => q.index + k) : [])] });
+  const withAmount = (o) => (amt ? { ...o, value: amt.amount, op: compareAt(sk, amt.index, amt.len) } : o);
+
+  if (has(sk, OLDEST) || has(sk, NEWEST)) return { ...out, metric: 'since', pick: has(sk, OLDEST) ? 'min' : 'max' };
+  if (addSaid) return null;
+  if (has(sk, ADVANCE)) return { ...out, metric: 'advance', pick };
+  if (has(sk, P.phoneWord) && has(sk, NO_WORD)) return { ...out, metric: 'nophone' };
+  if (has(sk, P.rate)) return withAmount({ ...out, metric: 'rate', pick });
+  if (has(sk, P.upi) !== has(sk, P.cash)) {
+    const span = period || (day ? { from: day, to: day, label: day === today ? 'Aaj' : day === addDays(today, -1) ? 'Kal' : null } : null);
+    return { ...out, metric: 'mode', mode: has(sk, P.upi) ? 'upi' : 'cash', ...(span ? { from: span.from, to: span.to, period: span.label } : {}) };
+  }
+  // "Sabse zyada kiska baaki hai" is the list of dues; with a figure it picks some out.
+  if (has(sk, P.pending)) return amt || pick === 'min' ? withAmount({ ...out, metric: 'balance', pick: amt ? null : pick }) : null;
+  if ((has(sk, MILK_TALK) || q) && (pick || q)) {
+    const o = { ...out, metric: 'qty', pick, ...(q ? { value: q.qty, op: compareAt(sk, q.index, q.len) } : {}) };
+    const span = period || (pastTense && !day ? { from: `${monthOf(today)}-01`, to: today, label: 'Is mahine' } : null);
+    if (span) return { ...o, from: span.from, to: span.to, period: span.label };
+    if (day) return { ...o, date: day };
+    return o;
+  }
+  return null;
+}
 
 const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha'].map(skel));
 
@@ -430,6 +512,8 @@ function findRangePartner(sk, i) {
 }
 
 // Relative words: aaj, kal, parson, and "agle N din" / "N din".
+// English "from tomorrow", "starting Monday": the same as "kal se".
+const FROM_WORD = /^(from|starting|frm)$/;
 export function findDates(sk, today, direction) {
   const past = direction === 'past';
   const rel = Object.fromEntries(Object.entries({ aaj: 0, today: 0, kal: past ? -1 : 1, tomorrow: 1, yesterday: -1, parson: past ? -2 : 2, parso: past ? -2 : 2, parason: past ? -2 : 2 })
@@ -484,7 +568,7 @@ export function findDates(sk, today, direction) {
   for (let i = 0; i < sk.length; i++) {
     if (rel[sk[i]] !== undefined) {
       const d = addDays(today, rel[sk[i]]);
-      if (sk[i + 1] === 'se' || sk[i + 2] === 'se') { out.start = out.start ?? d; }
+      if (sk[i + 1] === 'se' || sk[i + 2] === 'se' || FROM_WORD.test(sk[i - 1] || '')) { out.start = out.start ?? d; }
       else if (!out.dates.includes(d)) out.dates.push(d);
       out.explicit = true;
     }
@@ -497,7 +581,7 @@ export function findDates(sk, today, direction) {
     if (wd === undefined || sk[i - 1] === 'har') continue; // "har somvar" is a routine, not a date
     const back = past || LAST_WORD.has(sk[i - 1]);
     const d = back ? addDays(today, -(((wdToday - wd + 7) % 7) || 7)) : addDays(today, ((wd - wdToday + 7) % 7) || 7);
-    if (sk[i + 1] === 'se' || sk[i + 2] === 'se') out.start = out.start ?? d;
+    if (sk[i + 1] === 'se' || sk[i + 2] === 'se' || FROM_WORD.test(sk[i - 1] || '')) out.start = out.start ?? d;
     else if (!out.dates.includes(d)) out.dates.push(d);
     out.explicit = true;
   }
@@ -562,10 +646,16 @@ export function matchCustomer(sk, customers) {
 const NEW_NAME_SKIP = new Set(['ji', 'jee', 'bhaiya', 'bhaiyya', 'bhai', 'didi', 'behen', 'behan', 'aunty', 'anty', 'uncle', 'babu', 'sahab', 'saheb', 'madam', 'chacha', 'chachi', 'hai', 'he', 'h', 'is', 'jodo', 'joro', 'jod', 'jodna', 'jodiye', 'add', 'karo', 'kar', 'kardo', 'likho', 'naam', 'name', 'ka', 'hain',
   'naya', 'nayi', 'naye', 'new', 'ek', 'grahak', 'graahak', 'customer', 'kastamar', 'banao', 'bana', 'banaiye', 'do', 'dijiye', 'please', 'mera', 'hamara', 'unka', 'inka', 'wala', 'wali'].map(skel));
 const NEW_NAME_STOP = new Set(['rate', 'ret', 'fon', 'phone', 'mobile', 'number', 'nambar', 'roz', 'daily', 'litre', 'doodh'].map(skel));
-const MONEY_CAME = phrases(['aaye', 'aaye hain', 'aayi', 'aa gaye', 'aa gaya']);
+const MONEY_CAME = phrases(['aaye', 'aaye hain', 'aayi', 'aa gaye', 'aa gaya', 'aa gayi', 'de gaya', 'de gaye', 'de gayi', 'de gai', 'de ke gaye', 'de ke gayi', 'de ke gaya',
+  'dekar gaye', 'mil gaya', 'mil gaye', 'mil gayi', 'pakda gaye', 'pakda gayi', 'pakda gaya', 'thama gaye', 'thama gayi', 'jama kar gaye', 'jama kar gayi', 'jama kiye', 'jama kiya']);
 const GRAHAK_WORD = phrases(['grahak', 'graahak', 'gharak', 'customer', 'kastamar', 'costumer', 'client']);
 const ADD_WORD = phrases(['add', 'jodo', 'joro', 'jod do', 'jor do', 'jodna', 'jodiye', 'banao', 'bana do', 'banaiye', 'naya', 'nayi', 'naye', 'new', 'register']);
 // "Naya grahak ...", "grahak add karo ...", "Ramu ko naya grahak bana do": a customer to add. Not "wapas jodo" or "list se hata".
+// Said of someone not yet on the list: "naye aaye hain", "unko bhi doodh dena shuru karo".
+const REMIND = phrases(['reminder', 'remind', 'yaad dila', 'yaad dilao', 'yaad dilana', 'yad dilao', 'tagada', 'takaza', 'taqaza']);
+const NEW_HERE = phrases(['naye aaye', 'naya aaya', 'nayi aayi', 'naye aaye hain', 'naye padosi', 'naya padosi', 'nayi padosan', 'abhi aaye hain', 'shift hue hain',
+  'naye shift', 'bhi doodh dena', 'bhi dena', 'dena shuru', 'lena shuru', 'shuru karo', 'shuru kar do', 'chalu karo', 'chalu kar do', 'lagana hai', 'laga do', 'lagwana hai',
+  'start karo', 'start kar do', 'start']);
 const isAddCustomer = (sk) => has(sk, P.addCustomer) || (has(sk, GRAHAK_WORD) && has(sk, ADD_WORD) && !has(sk, P.restart) && !has(sk, P.stop));
 
 const nameWord = (sk, i) => !(numAt(sk, i) !== null || FRACTION_SKEL.has(sk[i]) || has([sk[i]], P.morning) || has([sk[i]], P.evening) || NEW_NAME_STOP.has(sk[i]));
@@ -778,7 +868,8 @@ function editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustom
   const amounts = allAmounts(sk, [...qIdx, ...dateIdx]);
   const pay = has(sk, PAY_TARGET);
   // "Ramesh ne 300 nahi 350 diye": two amounts, the first said wrong, with a verb of paying.
-  const notThis = amounts.length >= 2 && NOT_WORD.test(sk[amounts[0].index + amounts[0].len] || '') && has(sk, phrases(['diye', 'diya', 'de diye', 'de diya', 'mile', 'mila', 'jama', 'bheje', 'bheja']));
+  const notThis = amounts.length >= 2 && NOT_WORD.test(sk[amounts[0].index + amounts[0].len] || '')
+    && (has(sk, phrases(['diye', 'diya', 'de diye', 'de diya', 'mile', 'mila', 'jama', 'bheje', 'bheja'])) || (has(sk, phrases(['tha', 'the', 'thi'])) && !q && !has(sk, P.rate)));
   const modeSaid = (m) => has(sk, m === 'upi' ? P.upi : P.cash);
   // The mode named first with "nahi" / "se" / "ki jagah" after it is the old one: "cash nahi, UPI tha".
   const oldMode = ['cash', 'upi'].find((m) => {
@@ -858,6 +949,24 @@ function editCommand(text, raw, sk, { cmd, customers, today, q, slot, needCustom
 
 /* ---------------- Main entry ---------------- */
 
+// "Kal aur parso", "somvar aur mangal": "aur" joins two days there. Elsewhere ("aadha litre aur dena") it means more.
+const DAY_WORD = new Set(['aaj', 'kal', 'parso', 'parson', 'today', 'tomorrow', 'tareekh', 'tarikh', 'date'].map(skel));
+function extraWords(sk) {
+  const dayish = (w) => w !== undefined && (DAY_WORD.has(w) || WEEKDAY_SKEL.has(w) || WEEKDAY_SHORT_SKEL.has(w) || MONTH_SKEL.has(w));
+  const and = new Set(['aur', 'or', 'and'].map(skel));
+  return has(sk.filter((w, i) => !(and.has(w) && (dayish(sk[i - 1]) || dayish(sk[i + 1]) || (numAt(sk, i - 1) !== null && numAt(sk, i + 1) !== null && !UNIT_L.has(sk[i + 2] || ''))))), P.extra);
+}
+
+// The name said just before "naye aaye hain": "Sharma ji ke padosi Mohan naye aaye hain" adds Mohan, not Sharma.
+const ARRIVED = phrases(['naye aaye', 'naya aaya', 'nayi aayi', 'abhi aaye hain', 'shift hue hain', 'naye shift']);
+function arrivedName(raw, sk, customers) {
+  let i = findPhrase(sk, ARRIVED) - 1;
+  while (i >= 0 && skipWord(sk[i])) i--;
+  if (i < 0 || !/^[a-z]{3,}$/.test(sk[i]) || NOT_A_NAME.has(sk[i]) || !nameWord(sk, i)) return null;
+  if (matchCustomer([sk[i]], customers).customer) return null;
+  return cap(raw[i]);
+}
+
 export function parseCommand(text, { customers = [], today }) {
   const { raw, sk } = applyCorrection(...Object.values(normalise(text)), customers, today);
   const cmd = { text, intent: 'unknown', missing: [], customer: null, candidates: [] };
@@ -895,10 +1004,18 @@ export function parseCommand(text, { customers = [], today }) {
   // "Amit subah leta hai ya shaam?": both times with "ya" is a question too.
   const slotChoice = slotWords.some((x) => x.s === 'morning') && slotWords.some((x) => x.s === 'evening') && sk.includes('ya');
   const asking = (has(sk, QWORD) || slotChoice) && !has(sk, IMPERATIVE);
+  const extraSaid = extraWords(sk);
+
+  // 00. "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai": some customers picked out of the list.
+  if (!named && asking) {
+    const lq = listQuestion(sk, { today, q, pastTense, slot, addSaid: isAddCustomer(sk) });
+    if (lq) return { ...cmd, ...lq };
+  }
 
   // 0. "Total kitne log hain", "subah wale kaun hain", "grahakon ke naam batao": the customer list itself.
   const daySaid = findDates(sk, today, 'future');
-  if (!named && has(sk, P.people) && (asking || has(sk, phrases(['list', 'dikhao', 'batao'])) || has(sk, P.details))
+  const slotPeople = slot && has(sk, phrases(['kaun', 'kon', 'kis kis', 'kisko', 'kise', 'kinko', 'who'])) && has(sk, HABIT);
+  if (!named && (has(sk, P.people) || slotPeople) && (asking || has(sk, phrases(['list', 'dikhao', 'batao'])) || has(sk, P.details))
     && !anyAmt && !q && !isAddCustomer(sk) && ![P.payment, P.pending, P.bill, P.rate, LIST_QUALIFIER].some((l) => has(sk, l))
     && !(has(sk, MILK_TALK) && (daySaid.dates.length || daySaid.start) && !has(sk, OFF_WORDS))) {
     cmd.intent = 'query_customers';
@@ -926,7 +1043,8 @@ export function parseCommand(text, { customers = [], today }) {
   }
 
   // 0b. "Is mahine kitna paisa aaya?" — money received over a stretch of days.
-  if (has(sk, P.ask) && has(sk, P.payment) && has(sk, P.collected) && !has(sk, P.pending) && !has(sk, P.notGiven) && !findAmount(sk)) {
+  const whoPaid = has(sk, phrases(['kisne', 'kisane', 'kis kis ne', 'kin logon ne', 'who'])) && pastTense;
+  if (has(sk, P.ask) && has(sk, P.payment) && (has(sk, P.collected) || whoPaid) && !has(sk, P.pending) && !has(sk, P.notGiven) && !findAmount(sk)) {
     cmd.intent = 'query_delivery';
     cmd.measure = 'collected';
     const when = findDates(sk, today, 'past');
@@ -982,13 +1100,13 @@ export function parseCommand(text, { customers = [], today }) {
 
   // 2. Bill / parchi / receipt. "Sabka hisaab kar do", "sabko receipt bhej do": every customer at once.
   // ("Ramesh ne bill ka 500 diya" is a payment, read further down.)
-  if (has(sk, P.bill) && !has(sk, P.rate) && !(findAmount(sk) && (sk.includes('ne') || pastTense || has(sk, P.payment) || has(sk, MONEY_CAME)))) {
+  if (has(sk, P.bill) && !has(sk, P.rate) && !(q && (extraSaid || has(sk, P.comp))) && !(findAmount(sk) && (sk.includes('ne') || pastTense || has(sk, P.payment) || has(sk, MONEY_CAME)))) {
     cmd.month = billMonth();
     cmd.send = has(sk, P.send);
     // No one named ("hisaab kar do", "sabko receipt bhej do"): every customer. A name that is not
     // on the list ("Mohit ko receipt bhejo") is asked about instead.
     if (!cmd.customer && !cmd.candidates.length && !cmd.heardName) {
-      cmd.intent = 'bill_all';
+      cmd.intent = has(sk, REMIND) ? 'query_pending' : 'bill_all';
       return cmd;
     }
     cmd.intent = 'bill';
@@ -1020,12 +1138,18 @@ export function parseCommand(text, { customers = [], today }) {
     }
   }
 
-  // 3. New customer
-  if (isAddCustomer(sk)) {
+  // 3. New customer. Also a name not on the list, said with milk, a time and a rate, and words like
+  // "naye aaye hain" or "doodh dena shuru karo": "Gopal bhaiya naye aaye hain, 2 litre subah, 60 wala".
+  const leadName = !NOT_A_NAME.has(sk[0]) && /^[a-z]{3,}$/.test(sk[0]) ? nameAt(raw, sk, 0, 1) : null;
+  const rateSaid = has(sk, P.rate) || [findAmount(sk, { exclude: q ? Array.from({ length: q.len }, (_, k) => q.index + k) : [] })].some((a) => a && a.amount >= 20 && a.amount <= 200);
+  const arrived = q && (slot || rateSaid) ? arrivedName(raw, sk, customers) : null;
+  const newHere = q && (slot || rateSaid) && (arrived || (!cmd.customer && !cmd.candidates.length && has(sk, NEW_HERE) && (cmd.heardName || leadName)));
+  if (isAddCustomer(sk) || newHere) {
     cmd.intent = 'add_customer';
     cmd.customer = null;
     cmd.candidates = [];
-    cmd.name = guessNewName(raw, sk);
+    cmd.name = guessNewName(raw, sk) || arrived || cmd.heardName || leadName;
+    delete cmd.heardName;
     // Devanagari comes back as "Gopaal Sharmaa"; write it the way people spell it.
     if (cmd.name && /[\u0900-\u097F]/.test(text)) cmd.name = cmd.name.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u');
     cmd.qty = q?.qty ?? null;
@@ -1067,7 +1191,7 @@ export function parseCommand(text, { customers = [], today }) {
 
   // 5. Payment
   const amt = findAmount(sk, { exclude: [...(q ? Array.from({ length: q.len }, (_, k) => q.index + k) : []), ...explicitDates(sk, today, 'past').map((e) => e.index)] });
-  const paidForMilk = q && has(sk, P.payment) && pastTense && !has(sk, P.extra) && !has(sk, P.comp);
+  const paidForMilk = q && has(sk, P.payment) && pastTense && !extraSaid && !has(sk, P.comp);
   // "Ramesh ke 500 aaye": money came in. (Not in pastVerb: "mehmaan aaye hain" is about today.)
   const moneyCame = has(sk, MONEY_CAME);
   if (amt && ((!q && (has(sk, P.payment) || ((pastTense || moneyCame) && amt.amount >= 50))) || paidForMilk)) {
@@ -1113,7 +1237,8 @@ export function parseCommand(text, { customers = [], today }) {
 
   // 7. Skip
   const milkNotGiven = has(sk, P.notGiven) && has(sk, phrases(['doodh', 'dudh', 'milk'])) && !has(sk, P.payment) && !sk.includes('ne');
-  if ((has(sk, P.skip) || milkNotGiven) && !(q && has(sk, P.extra))) {
+  const awaySaid = has(sk, P.away) && !(slotWords.some((x) => x.s === 'morning') && slotWords.some((x) => x.s === 'evening'));
+  if ((has(sk, P.skip) || milkNotGiven || awaySaid) && !(q && extraSaid)) {
     cmd.intent = 'skip';
     const d = findDates(sk, today, pastTense ? 'past' : 'future');
     cmd.dates = d.dates;
@@ -1134,7 +1259,7 @@ export function parseCommand(text, { customers = [], today }) {
   }
 
   // 8. Extra milk (paid vs compensation)
-  if (q && has(sk, P.extra)) {
+  if (q && extraSaid) {
     cmd.intent = 'extra';
     cmd.qty = q.qty;
     const d = findDates(sk, today, pastTense ? 'past' : 'future');

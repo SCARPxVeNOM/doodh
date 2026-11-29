@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, resetDb, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay, addDays, fmtMonth, fmtDate } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
-import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback, customersReport, customersReadback, businessFacts } from './actions.js';
+import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback, customersReport, customersReadback, listReport, businessFacts } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
@@ -135,6 +135,12 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     if (cmd.intent === 'query_customers') {
       p.customers = customersReport(db, today());
       p.readback = customersReadback(p.customers, { slot: cmd.slot, filter: cmd.filter, names: cmd.names });
+    }
+    // "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai": worked out here, no AI.
+    if (cmd.intent === 'query_list') {
+      const r = listReport(db, cmd, today());
+      p.found = r.rows;
+      p.readback = r.readback;
     }
     // "Sabka hisaab kar do", "sabko receipt bhej do": every customer's bill for the month.
     if (cmd.intent === 'bill_all') {

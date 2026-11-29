@@ -35,6 +35,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   update_customer: { label: 'Grahak ki jaankari badalna', icon: PenLine },
   query_customer: { label: 'Grahak ki jaankari', icon: Contact },
   query_customers: { label: 'Grahakon ki list', icon: Users },
+  query_list: { label: 'Grahakon mein se', icon: Users },
   ask_ai: { label: 'Sarvam AI ka jawab', icon: Sparkles },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
@@ -181,6 +182,17 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
                 <span className="num">{r.stoppedFrom ? 'Band' : r.slot ? slotLabel(r.slot) : '—'}</span>
               </li>
             ))}
+        </ul>
+      )}
+      {c.intent === 'query_list' && p.found && p.found.length > 0 && (
+        <ul className="dues sales" aria-label="Grahak">
+          {p.found.map((r) => (
+            <li key={r.id}>
+              <strong>{r.name}</strong>
+              <span />
+              <span className="num">{r.value}</span>
+            </li>
+          ))}
         </ul>
       )}
       {c.intent === 'ask_ai' && (

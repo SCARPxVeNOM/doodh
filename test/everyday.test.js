@@ -122,8 +122,12 @@ test('questions about the day: "kal kiski chhutti hai", "is mahine kitna kamaya"
   p = await post('/api/parse', { text: 'is mahine kitna kamaya' });
   assert.equal(p.command.intent, 'query_delivery');
   assert.match(p.readback, /^Is mahine \(1–28 Nov\) kul [\d.]+ litre doodh gaya, ₹[\d,]+ ka/);
+  // Who takes the most every day; who took the most this month. A tie names everyone in it.
   p = await post('/api/parse', { text: 'sabse zyada doodh kaun leta hai' });
-  assert.match(p.readback, /Sabse zyada Deepak Joshi ko/);
+  assert.equal(p.command.intent, 'query_list');
+  assert.equal(p.readback, 'Roz sabse zyada doodh Deepak Joshi aur Suresh Yadav ko, 2 L.');
+  p = await post('/api/parse', { text: 'is mahine sabse kam doodh kisko gaya' });
+  assert.equal(p.readback, 'Is mahine (1–28 Nov) sabse kam doodh Meena Verma ko gaya, 7.5 litre.');
 });
 
 test('orders with a question word stay orders', () => {

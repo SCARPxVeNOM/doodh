@@ -153,7 +153,7 @@ test('without a key the backup is off and the app says so', async () => {
 
 test('Sarvam restates, the rules decide, and an added number is refused', async () => {
   const client = fakeSarvam({
-    'Rakesh ji ke ghar parso koi nahi rahega': 'Rakesh ko parso doodh mat dena',
+    'Rakesh ji ke yahan parso sab log shaadi mein honge': 'Rakesh ko parso doodh mat dena',
     'सुरेशने पाचशे रुपये रोख दिले': 'Suresh ne 500 cash diye', // "पाचशे" is not a number the rules can check
     'Amit ko kal se dugna doodh dena': 'Amit ko kal se roz 3 litre dena', // made-up quantity
     'Pooja ke ghar kuch gadbad hai': new Error('timeout'),
@@ -162,10 +162,10 @@ test('Sarvam restates, the rules decide, and an added number is refused', async 
   await new Promise((r) => app.once('listening', r));
   const parse = async (text) => (await fetch(`http://127.0.0.1:${app.address().port}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })).json();
 
-  const ok = await parse('Rakesh ji ke ghar parso koi nahi rahega');
+  const ok = await parse('Rakesh ji ke yahan parso sab log shaadi mein honge');
   assert.equal(ok.command.intent, 'skip');
   assert.deepEqual(ok.command.dates, ['2026-11-30']);
-  assert.equal(ok.command.text, 'Rakesh ji ke ghar parso koi nahi rahega', 'the record keeps what was said');
+  assert.equal(ok.command.text, 'Rakesh ji ke yahan parso sab log shaadi mein honge', 'the record keeps what was said');
   assert.equal(ok.command.aiText, 'Rakesh ko parso doodh mat dena');
 
   for (const t of ['सुरेशने पाचशे रुपये रोख दिले', 'Amit ko kal se dugna doodh dena']) {
@@ -175,9 +175,10 @@ test('Sarvam restates, the rules decide, and an added number is refused', async 
   }
   assert.equal((await parse('Pooja ke ghar kuch gadbad hai')).aiStatus, 'unavailable');
 
-  // The rules come first: a sentence they understand never reaches Sarvam.
+  // The rules come first: a sentence they understand never reaches Sarvam, said plainly or casually.
   const before = client.calls.length;
   await parse('Ramesh ko kal doodh mat dena');
+  await parse('Rakesh ji ke ghar parso koi nahi rahega');
   assert.equal(client.calls.length, before);
   app.close();
 });

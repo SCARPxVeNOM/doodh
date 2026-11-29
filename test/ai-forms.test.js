@@ -17,8 +17,8 @@ const calls = [];
 // What a person might say that the rules do not follow (another language, or no clear customer),
 // and the plain line Sarvam would give back.
 const SARVAM = {
-  // Hinglish where the rules cannot tell who it is about
-  'Gopal bhaiya naye aaye hain gali mein, unko 2 litre subah ka chahiye, 60 wala': 'Grahak add karo naam Gopal, 2 litre subah, 60 rupaye litre',
+  // A new customer said in Gujarati, and Hinglish the rules do not follow
+  'ગોપાલભાઈ નવા આવ્યા છે, સવારે 2 લિટર, 60 રૂપિયા લિટર': 'Grahak add karo naam Gopal, 2 litre subah, 60 rupaye litre',
   'Har ghar ki parchi WhatsApp kar do': 'Sabko receipt bhej do',
   // Other Indian languages
   'কবিতা আজ 450 টাকা নগদ দিয়েছে': 'Kavita ne 450 cash diye',
@@ -36,17 +36,19 @@ const SARVAM = {
   'পূজা সব টাকা মিটিয়ে দিয়েছে': 'Pooja ka poora hisaab clear ho gaya',
   'ਕੁੱਲ ਕਿੰਨੇ ਗਾਹਕ ਹਨ?': 'Kitne grahak hain?',
   // Questions no form covers: Sarvam says QUESTION, then answers from the records.
-  'Kisne sabse zyada advance diya hai?': 'QUESTION',
-  'Kitne grahak UPI se dete hain?': 'QUESTION',
+  'Is mahine pichhle mahine se zyada paisa aaya kya?': 'QUESTION',
+  'Kaunsa grahak sabse bharosemand hai?': 'QUESTION',
 };
 // The second call: an answer from the facts the app sends. The first uses a number from the facts;
 // the second makes one up, and must be refused.
 const ANSWERS = {
-  'Kisne sabse zyada advance diya hai?': (facts) => {
-    const due = facts.split('\n').find((l) => l.startsWith('Deepak Joshi:')).match(/kul baaki (₹[\d,.]+)/)[1];
-    return `Kisi ka advance nahi hai. Sabse zyada baaki Deepak Joshi ka hai, ${due}.`;
+  'Is mahine pichhle mahine se zyada paisa aaya kya?': (facts) => {
+    const now = facts.match(/^Is mahine .*payment aaye (₹[\d,.]+)\.$/m)[1];
+    const before = facts.match(/^Pichhla mahina .*payment aaye (₹[\d,.]+)\.$/m)[1];
+    const n = (s) => Number(s.replace(/[₹,]/g, ''));
+    return `${n(now) > n(before) ? 'Haan' : 'Nahi'}. Is mahine ${now} aaye, pichhle mahine ${before}.`;
   },
-  'Kitne grahak UPI se dete hain?': () => '7 grahak UPI se dete hain, kul ₹12,345.',
+  'Kaunsa grahak sabse bharosemand hai?': () => 'Amit Sharma, unhone 12 baar ₹12,345 diye.',
 };
 const facts = [];
 const client = {
@@ -106,13 +108,13 @@ test('every form Sarvam may answer with is one the rules read as the right actio
   }
   assert.ok(n >= 35);
   const actions = new Set(FORMS.map(([, intent]) => intent));
-  for (const i of ['add_customer', 'payment', 'extra', 'skip', 'rate', 'update_customer', 'fix_payment', 'cancel', 'undo_last', 'stop', 'restart', 'bill', 'bill_all', 'query_customer', 'query_customers', 'query_pending', 'query_delivery']) {
+  for (const i of ['add_customer', 'payment', 'extra', 'skip', 'rate', 'update_customer', 'fix_payment', 'cancel', 'undo_last', 'stop', 'restart', 'bill', 'bill_all', 'query_customer', 'query_customers', 'query_list', 'query_pending', 'query_delivery']) {
     assert.ok(actions.has(i), `Sarvam is shown a form for ${i}`);
   }
 });
 
 test('create through Sarvam: a new customer and a payment, saved after "haan"', async () => {
-  let r = await say('Gopal bhaiya naye aaye hain gali mein, unko 2 litre subah ka chahiye, 60 wala');
+  let r = await say('ગોપાલભાઈ નવા આવ્યા છે, સવારે 2 લિટર, 60 રૂપિયા લિટર');
   assert.equal(r.p.command.intent, 'add_customer');
   assert.equal(r.out.ok, true);
   const gopal = one("SELECT * FROM customers WHERE name='Gopal' AND active=1");
@@ -178,6 +180,10 @@ test('the rules read these themselves, without asking Sarvam', async () => {
   await post('/api/parse', { text: 'Ramesh ka 450 galat likha gaya, asal mein 500 the' });
   const del = await post('/api/parse', { text: 'Ramesh ke 500 galti se chadh gaye, wo hata do' });
   assert.equal(del.command.intent, 'cancel');
+  // A new neighbour, said the way people say it: the name, milk, time and rate are all there.
+  const mohan = await post('/api/parse', { text: 'Mohan bhaiya naye aaye hain gali mein, unko 2 litre subah ka chahiye, 60 wala' });
+  assert.equal(mohan.command.intent, 'add_customer');
+  assert.deepEqual([mohan.command.name, mohan.command.qty, mohan.command.slot, mohan.command.rate], ['Mohan', 2, 'morning', 60]);
   assert.equal(calls.length, asked, 'no Sarvam call when the rules know who and what');
 });
 
@@ -229,17 +235,28 @@ test('"paid everything" and "how many customers" in other languages go through S
 
 test('a question no form covers is answered from the records; an answer with a made-up number is refused', async () => {
   const asked = calls.length;
-  let p = await post('/api/parse', { text: 'Kisne sabse zyada advance diya hai?' });
+  let p = await post('/api/parse', { text: 'Is mahine pichhle mahine se zyada paisa aaya kya?' });
   assert.equal(calls.length, asked + 2, 'one call to restate, one to answer');
   assert.equal(p.command.intent, 'ask_ai');
   assert.equal(p.readOnly, true);
-  assert.match(p.readback, /^Kisi ka advance nahi hai\. Sabse zyada baaki Deepak Joshi ka hai, ₹[\d,.]+\.$/);
+  assert.match(p.readback, /^(Haan|Nahi)\. Is mahine ₹[\d,.]+ aaye, pichhle mahine ₹[\d,.]+\.$/);
   const f = facts.at(-1);
   assert.match(f, /^Grahak: \d+ \(subah \d+, shaam \d+, doodh band \d+\)\.$/m);
   assert.doesNotMatch(f, /98765\d{5}/, 'phone numbers are not sent to Sarvam');
   assert.equal((await post('/api/commit', { command: p.command })).ok, false, 'an answer cannot be saved');
 
-  p = await post('/api/parse', { text: 'Kitne grahak UPI se dete hain?' });
-  assert.equal(p.command.intent, 'unknown', '7 and 12,345 are not in the records');
+  p = await post('/api/parse', { text: 'Kaunsa grahak sabse bharosemand hai?' });
+  assert.equal(p.command.intent, 'unknown', '12 and 12,345 are not in the records');
   assert.equal(p.aiStatus, 'not-understood');
+});
+
+test('questions that pick customers out of the list are answered by the rules, with no call to Sarvam', async () => {
+  const asked = calls.length;
+  for (const text of ['Kisne sabse zyada advance diya hai?', 'Kitne grahak UPI se dete hain?', 'Sabse purana grahak kaun hai?', 'Kis kis ka rate 60 se zyada hai?']) {
+    const p = await post('/api/parse', { text });
+    assert.equal(p.command.intent, 'query_list', text);
+    assert.equal(p.readOnly, true, text);
+    assert.ok(p.readback.length > 10, text);
+  }
+  assert.equal(calls.length, asked, 'answered from the records here, not by Sarvam');
 });

@@ -93,6 +93,10 @@ If anything is unclear, it asks instead of guessing. The reply can be spoken too
 | "Amit Sharma ka clear kar do" / "Amit ne poora payment kar diya" / "sab baaki chuka diya" | A payment of everything Amit owes today, worked out from the records: *"Amit Sharma se ₹4,040 mila… Poora baaki chuk gaya, hisaab clear."* Asks cash or UPI, then "haan". If nothing is owed it says so and saves nothing |
 | "Total kitne log hain?" / "Subah wale kaun hain?" / "Kaun kaun band hai?" | Answers from the customer list: *"Kul 10 grahak hain: 6 subah, 4 shaam. Roz 10.75 litre."*, with the names and a list on screen |
 | "Amit ne last payment kab kiya?" / "Amit ki details" / "Amit subah leta hai ya shaam?" | Answers: daily milk, rate, what is due, this month's payments and the last one. A question is answered, never saved |
+| "Kis kis ka rate 60 se zyada hai?" / "Sabse purana grahak kaun hai?" / "Kaun UPI se deta hai?" / "Kisne advance diya hai?" / "Sabse kam doodh kisko jaata hai?" / "Kiska number nahi hai?" / "Kis kis ka 1000 se zyada baaki hai?" | Picks those customers out of the records and says them: *"₹58 se kam rate wale 2 grahak: Harish Patel aur Ramesh Kumar."*, with the list and each one's figure on screen. A tie names everyone in it. With a day or a month ("aaj kisne UPI se diya", "is mahine sabse kam doodh kisko gaya") it looks only at that stretch. Worked out by the app itself, with no AI and no key |
+| "Rakesh ji ke ghar parso koi nahi rahega" / "Kavita mayke ja rahi hai, 2 din, kal se" / "Amit kal ghar pe nahi hai" / "Meena ka doodh kal rok dena" | Days off said the everyday way, without "mat dena": the same as a skip, with the dates worked out |
+| "Gopal bhaiya naye aaye hain gali mein, unko 2 litre subah ka chahiye, 60 wala" | A new customer said in passing: a name not on the list, with milk, a time and a rate. Saved after "haan" |
+| "Kavita ko reminder bhejo" / "Sabko yaad dilao" | Kavita's bill with the WhatsApp button; or everyone who owes, with a reminder button each |
 
 ### Change or take back anything by voice
 
@@ -197,9 +201,10 @@ See `.env.example`.
 
 The rules come first and handle most sentences on their own, for free. Only a sentence they do
 not understand, or one where they cannot tell which customer it is about, goes to Sarvam AI
-(`sarvam-105b-conversations`), which restates it in the plain Hinglish the rules understand: "Rakesh ji ke ghar parso koi nahi rahega" → "Rakesh ko parso
-doodh mat dena". It also accepts other Indian languages: "ഹരീഷിന് നാളെ പാൽ വേണ്ട" → "Harish ko kal
-doodh mat dena".
+(`sarvam-105b-conversations`), which restates it in the plain Hinglish the rules understand. It accepts
+other Indian languages: "ഹരീഷിന് നാളെ പാൽ വേണ്ട" (Malayalam) → "Harish ko kal doodh mat dena". (An early
+example, "Rakesh ji ke ghar parso koi nahi rahega" → "Rakesh ko parso doodh mat dena", is now read by the
+rules themselves, with no call to Sarvam.)
 
 Sarvam knows a plain form for every database action (`FORMS` in `server/ai.js`), and a test checks that each
 form is read as the right action:
@@ -219,12 +224,15 @@ With the real key, 16 such sentences (one or more per action, in Hinglish, Benga
 Punjabi) all came back as the right action, about 0.2 s each. If Sarvam answers in the person's own script
 instead of Roman letters, the app asks it once more; a reply that is still not Roman is not used.
 
-**Any other question about the dairy.** When a question fits none of the forms ("Sabse purana grahak
-kaun hai?", "Kitne grahak UPI se dete hain?", "Kis kis ka rate 60 se zyada hai?"), Sarvam says so, and the
-app makes a second call with a short summary of the records: each customer's milk, rate, what is due,
-this month's milk and payments, the last payment, and the day's delivery. Sarvam answers from that summary
-in one or two sentences, for example *"Kisi ka nahi, sabka rate 60 ya usse kam hai."* It is told to answer
-only what was asked, without reasons, because a made-up reason is where it went wrong in testing. The card
+**Any other question about the dairy.** Questions that pick customers out of the list ("Sabse purana
+grahak kaun hai?", "Kitne grahak UPI se dete hain?", "Kis kis ka rate 60 se zyada hai?") are now answered by
+the app itself from the records, with no call. Said in another language, Sarvam only restates them into
+that Hinglish form. When a question fits none of the forms ("Is mahine pichhle mahine se zyada paisa aaya
+kya?"), Sarvam says so, and the app makes a second call with a short summary of the records: each
+customer's milk, rate, what is due, this month's milk and payments, the last payment, and the day's
+delivery. Sarvam answers from that summary in one or two sentences. In testing, before the rules took it
+over, it answered "Kis kis ka rate 60 se zyada hai?" with *"Kisi ka nahi, sabka rate 60 ya usse kam hai."*
+It is told to answer only what was asked, without reasons, because a made-up reason is where it went wrong in testing. The card
 says the answer came from Sarvam and can be wrong. Phone numbers are not sent.
 These answers are only shown and spoken: an answer cannot be saved, and every number in it must be one
 that is in the records or the question. Sarvam may look a figure up but not work one out, so an answer
@@ -265,13 +273,14 @@ web/           React + TypeScript UI (Vite)
   src/screens  Bolo (one mic), Grahak (with Delivery), Hisaab, Family log
   src/components  read-back sheet, khata-page bill, milk calendar, operator picker, toast
   src/lib      API client, speech (recognition + read-back), formatting
-test/          81 tests: billing rules, PRD voice examples, API flows (undo, calendar,
+test/          85 tests: billing rules, PRD voice examples, API flows (undo, calendar,
                delivery questions, user-testing counts), voice edits (cancel, undo,
                corrections, stop and restart, customer details), one-sentence new
                customers, everyone's hisaab and receipt PDFs, everyday phrasing
                ("clear kar do", "kitne log hain", questions never saved), and every
                database action and open question through the Sarvam backup (with a
-               stand-in, no key needed)
+               stand-in, no key needed). plain-speech.test.js: 211 everyday
+               sentences read with no key, and the list questions' answers
 ```
 
 ## What it depends on
@@ -292,6 +301,7 @@ the records; the rules and the family's "haan" decide what is saved.
 ## Known limits (prototype)
 
 - Without the Sarvam key, the voice parser is rules only, so a phrasing nobody planned for gets "Samajh nahi aaya" and a request to say it again. Other Indian languages need the key. The read-back is always in Hinglish. It never guesses money: when a name, date or amount is unclear, it asks. It was checked against 190+ unscripted sentences (Hinglish, Devanagari, English, number words, weekdays, "2 din pehle", self-corrections like "kal, nahi nahi, parso") and the edge cases are in `test/edge.test.js`.
+- The rules now do most of the work without the key. We wrote 113 everyday sentences (casual days off, payments, extras, new customers, list questions) and fixed what they missed, then wrote 98 more: the rules read 91 of those 98 right before any fix for them. All 211 are in `test/plain-speech.test.js` and pass. These sentences are our own, not real users': the field test will show how real families say things.
 - One instruction at a time: "Ramesh aur Suresh dono ko…" asks which one to save first. A routine like "har somvar" is asked about, not saved.
 - The server re-checks every command before saving it (real customer, real dates, amounts and quantities in range), whatever the browser sends.
 

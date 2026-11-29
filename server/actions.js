@@ -276,6 +276,7 @@ export function readback(cmd) {
     case 'not_received': return `${who}: ${d} ka doodh nahi mila — ${cmd.qty ? fmtQty(cmd.qty) : 'us din ki quantity'} ka charge nahi lagega (family approval ke baad).`;
     case 'payment': return `${who} se ${cmd.amount != null ? fmtRs(cmd.amount) : 'payment'}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.${cmd.full && cmd.amount != null ? ' Poora baaki chuk gaya, hisaab clear.' : ''}`;
     case 'query_customers': return 'Grahakon ki list dekh rahe hain.';
+    case 'query_list': return 'Grahakon ki list mein dekh rahe hain.';
     case 'ask_ai': return cmd.answer || '';
     case 'add_customer': {
       const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
@@ -364,7 +365,7 @@ function checks(db, cmd, today) {
 }
 
 // Answers to questions: shown and spoken straight away, nothing to save.
-const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'ask_ai']);
+const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'ask_ai']);
 
 export function preview(db, cmd, customers, today, opts = {}) {
   cmd = resolve(db, cmd, today, opts);
@@ -915,6 +916,143 @@ export function customersReport(db, today) {
     litres: { all: litres(null), morning: litres('morning'), evening: litres('evening') },
     stopped: list.filter((c) => c.stoppedFrom), offToday: off,
   };
+}
+
+// "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai", "kaun UPI se deta hai", "kisne advance
+// diya hai", "sabse kam doodh kisko jaata hai": some customers picked out of the list, worked out from the
+// records here (no AI). Returns the rows to show and the sentence to speak.
+export function listReport(db, spec, today) {
+  const rep = customersReport(db, today);
+  const active = rep.list.filter((c) => !c.stoppedFrom && (!spec.slot || c.slot === spec.slot));
+  const first = (n) => n.split(' ')[0];
+  const and = (arr) => (arr.length <= 1 ? arr.join('') : `${arr.slice(0, -1).join(', ')} aur ${arr.at(-1)}`);
+  // Full names for a few, first names for many, and no more than 10 read out.
+  const say = (rows, val = null) => {
+    const shown = rows.slice(0, 10).map((r) => `${rows.length > 4 ? first(r.name) : r.name}${val ? ` ${val(r)}` : ''}`);
+    return rows.length > 10 ? `${shown.join(', ')} aur ${rows.length - 10} aur` : and(shown);
+  };
+  // "7 grahak" on its own, "7 grahakon ka / ne" before ka, ne, ko.
+  const log = (n) => `${n} grahak`;
+  const grahak = (n) => `${n} ${n === 1 ? 'grahak' : 'grahakon'}`;
+  const test = (v) => ({ eq: v === spec.value, gt: v > spec.value, gte: v >= spec.value, lt: v < spec.value, lte: v <= spec.value }[spec.op || 'eq']);
+  const opHi = { eq: '', gt: ' se zyada', gte: ' ya usse zyada', lt: ' se kam', lte: ' ya usse kam' }[spec.op || 'eq'];
+  const pickRows = (rows, key) => {
+    if (!rows.length) return { rows, v: null };
+    const v = spec.pick === 'min' ? Math.min(...rows.map(key)) : Math.max(...rows.map(key));
+    return { rows: rows.filter((r) => key(r) === v), v };
+  };
+  const slotSaid = spec.slot ? `${slotHi(spec.slot)} wale ` : '';
+  const done = (rows, value, readback) => ({ rows: rows.map((r) => ({ id: r.id, name: r.name, value: value(r) })), readback });
+
+  switch (spec.metric) {
+    case 'rate': {
+      const rate = (r) => fmtRs(r.rate);
+      if (!active.length) return done([], rate, 'Abhi kisi grahak ko doodh nahi jaata.');
+      const lo = Math.min(...active.map((r) => r.rate));
+      const hi = Math.max(...active.map((r) => r.rate));
+      const sorted = [...active].sort((a, b) => b.rate - a.rate || a.name.localeCompare(b.name));
+      if (spec.value != null) {
+        const rows = sorted.filter((r) => test(r.rate));
+        const label = `${fmtRs(spec.value)}${opHi}`;
+        if (!rows.length) return done(rows, rate, `Kisi ${slotSaid}grahak ka rate ${label} nahi hai. ${lo === hi ? `Sabka rate ${fmtRs(lo)}/litre hai.` : `Rate ${fmtRs(lo)} se ${fmtRs(hi)}/litre tak hai.`}`);
+        return done(rows, rate, `${spec.op === 'eq' ? `${fmtRs(spec.value)}/litre` : `${label} rate`} wale ${log(rows.length)}: ${say(rows)}.`);
+      }
+      if (lo === hi) return done(sorted, rate, `Sab ${slotSaid}grahakon ka rate ${fmtRs(lo)}/litre hai.`);
+      if (spec.pick) {
+        const { rows, v } = pickRows(sorted, (r) => r.rate);
+        return done(rows, rate, `Sabse ${spec.pick === 'min' ? 'kam' : 'zyada'} rate ${fmtRs(v)}/litre: ${say(rows)}.`);
+      }
+      const groups = [...new Set(sorted.map((r) => r.rate))].map((v) => {
+        const g = sorted.filter((r) => r.rate === v);
+        return `${fmtRs(v)}/litre: ${g.length > 3 ? log(g.length) : say(g)}`;
+      });
+      return done(sorted, rate, `${groups.join('. ')}.`);
+    }
+    case 'since': {
+      const since = (r) => `${fmtDate(r.since)} se`;
+      if (!rep.list.length) return done([], since, 'Abhi koi grahak nahi hai.');
+      const all = [...rep.list].sort((a, b) => (spec.pick === 'min' ? a.since.localeCompare(b.since) : b.since.localeCompare(a.since)) || a.name.localeCompare(b.name));
+      const v = all[0].since;
+      const rows = all.filter((r) => r.since === v);
+      if (rows.length === all.length) return done(all, since, `Sab ${log(all.length)} ${fmtDate(v)} se jude hain, ek hi din se.`);
+      const joined = all.filter((r) => r.since >= `${monthOf(today)}-01`);
+      if (spec.pick === 'max' && joined.length > 1) return done(joined, since, `Is mahine ${log(joined.length)} jude: ${say(joined, (r) => `(${fmtDate(r.since)})`)}.`);
+      return done(rows, since, `Sabse ${spec.pick === 'min' ? 'purane' : 'naye'} grahak ${say(rows)}, ${fmtDate(v)} se.`);
+    }
+    case 'mode': {
+      const name = spec.mode === 'upi' ? 'UPI' : 'cash';
+      const pays = db.prepare("SELECT customer_id, date, amount, mode FROM payments WHERE status='confirmed' AND mode=? AND date>=? AND date<=? ORDER BY date DESC, id DESC")
+        .all(spec.mode, spec.from || '0000-01-01', spec.to || today);
+      const byId = new Map();
+      for (const p of pays) {
+        const t = byId.get(p.customer_id) || { total: 0, times: 0 };
+        byId.set(p.customer_id, { total: round2(t.total + p.amount), times: t.times + 1 });
+      }
+      const rows = rep.list.filter((c) => byId.has(c.id)).map((c) => ({ ...c, ...byId.get(c.id) })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+      const when = spec.from ? `${spec.period || fmtSpan(spec.from, spec.to)} ` : '';
+      const value = (r) => `${fmtRs(r.total)}${r.times > 1 ? ` (${r.times} baar)` : ''}`;
+      if (!rows.length) return done(rows, value, `${when ? `${when}` : ''}kisi ne ${name} se payment nahi kiya${when ? '' : ' hai'}.`.replace(/^./, (c) => c.toUpperCase()));
+      const total = round2(rows.reduce((t, r) => t + r.total, 0));
+      return done(rows, value, `${when}${grahak(rows.length)} ne ${name} se payment kiya${when ? '' : ' hai'}: ${say(rows)}. Kul ${fmtRs(total)}.`.replace(/^./, (c) => c.toUpperCase()));
+    }
+    case 'advance': {
+      const adv = (r) => fmtRs(-r.balance);
+      const rows = rep.list.filter((c) => c.balance < -0.5).sort((a, b) => a.balance - b.balance);
+      if (!rows.length) return done(rows, adv, 'Kisi ka advance jama nahi hai.');
+      if (spec.pick === 'max') return done(rows.slice(0, 1), adv, `Sabse zyada advance ${rows[0].name} ka jama hai, ${adv(rows[0])}.`);
+      return done(rows, adv, `${grahak(rows.length)} ka advance jama hai: ${say(rows, adv)}.`);
+    }
+    case 'nophone': {
+      const rows = rep.list.filter((c) => !c.phone);
+      if (!rows.length) return done(rows, () => '—', `Sab ${grahak(rep.list.length)} ka phone number likha hai.`);
+      return done(rows, () => 'Number nahi', `${grahak(rows.length)} ka phone number likha nahi hai: ${say(rows)}.`);
+    }
+    case 'balance': {
+      const due = (r) => fmtRs(r.balance);
+      const owing = rep.list.filter((c) => c.balance > 0.5).sort((a, b) => b.balance - a.balance);
+      if (spec.value != null) {
+        const rows = owing.filter((r) => test(r.balance));
+        if (!rows.length) return done(rows, due, `Kisi ka ${fmtRs(spec.value)}${opHi} baaki nahi hai.`);
+        return done(rows, due, `${fmtRs(spec.value)}${opHi} baaki: ${log(rows.length)}. ${say(rows, due)}.`);
+      }
+      if (!owing.length) return done(owing, due, 'Kisi ka kuch baaki nahi hai.');
+      const { rows, v } = pickRows(owing, (r) => r.balance);
+      return done(rows, due, `Sabse ${spec.pick === 'min' ? 'kam' : 'zyada'} baaki ${say(rows)} ka, ${fmtRs(v)}.`);
+    }
+    case 'qty': {
+      // Over a stretch of days: the milk that went. On one day: that day's list. Otherwise: the daily regular.
+      let rows;
+      let when;
+      let unit;
+      if (spec.from) {
+        rows = salesReport(db, { from: spec.from, to: spec.to, today }).rows.filter((r) => r.litres > 0).map((r) => ({ ...r, q: r.litres }));
+        if (spec.slot) rows = rows.filter((r) => rep.list.find((c) => c.id === r.id)?.slot === spec.slot);
+        when = `${spec.period ? `${spec.period} (${fmtSpan(spec.from, spec.to)})` : fmtSpan(spec.from, spec.to)}`;
+        unit = (v) => `${v} litre`;
+      } else if (spec.date) {
+        const d = deliveryList(db, spec.date);
+        rows = [...d.morning, ...d.evening].filter((r) => !spec.slot || r.slot === spec.slot).map((r) => ({ ...r, q: r.total }));
+        when = spec.date === today ? 'Aaj' : spec.date === addDays(today, 1) ? 'Kal' : fmtDate(spec.date);
+        unit = (v) => fmtQty(v);
+      } else {
+        rows = active.map((r) => ({ ...r, q: r.qty || 0 })).filter((r) => r.q > 0);
+        when = 'Roz';
+        unit = (v) => fmtQty(v);
+      }
+      rows.sort((a, b) => b.q - a.q || a.name.localeCompare(b.name));
+      const value = (r) => unit(r.q);
+      if (!rows.length) return done(rows, value, `${when} kisi ${slotSaid}grahak ko doodh nahi${spec.from ? ' gaya' : ' jaata'}.`);
+      if (spec.value != null) {
+        const hit = rows.filter((r) => test(r.q));
+        if (!hit.length) return done(hit, value, `${when} kisi ko ${fmtQty(spec.value)}${opHi} doodh nahi ${spec.from ? 'gaya' : 'jaata'}.`);
+        return done(hit, value, `${when} ${fmtQty(spec.value)}${opHi} doodh ${grahak(hit.length)} ko: ${say(hit, spec.op === 'eq' ? null : value)}.`);
+      }
+      const { rows: top, v } = pickRows(rows, (r) => r.q);
+      return done(top, value, `${when} sabse ${spec.pick === 'min' ? 'kam' : 'zyada'} doodh ${say(top)} ko${spec.from ? ' gaya' : ''}, ${unit(v)}.`);
+    }
+    default:
+      return done([], () => '', 'Samajh nahi aaya.');
+  }
 }
 
 export function customersReadback(rep, { slot = null, filter = null, names = false } = {}) {

@@ -4,7 +4,7 @@ export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
   | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
-  | 'query_customers' | 'ask_ai';
+  | 'query_customers' | 'query_list' | 'ask_ai';
 
 export interface Command {
   text?: string;
@@ -115,6 +115,8 @@ export interface Preview {
   delivery?: DeliveryDay;
   customers?: CustomersReport;
   sales?: SalesReport;
+  /** query_list: the customers a question picked out, with the figure it was about. */
+  found?: { id: number; name: string; value: string }[];
   /** Only when the intent is still unknown: why the Sarvam AI backup did not help. */
   aiStatus?: 'off' | 'unavailable' | 'not-understood';
 }
