@@ -39,7 +39,7 @@ const LANGS: { code: string; label: string; needsAi?: boolean }[] = [
   { code: 'pa-IN', label: 'ਪੰਜਾਬੀ', needsAi: true },
 ];
 
-export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
+export default function Speak({ meta, notify, refresh, go }: Shared) {
   const aiOn = Boolean(meta.ai?.enabled);
   const [lang, setLang] = useState(() => {
     const saved = storage.get('lang') || 'hi-IN';
@@ -201,7 +201,6 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
 
   const setLanguage = (l: string) => { setLang(l); storage.set('lang', l); };
 
-  const hello = operator && operator !== 'Family' ? `Namaste, ${operator}` : 'Namaste';
   const listening = voice.state === 'listening' || voice.state === 'starting';
   const micState = voice.error && voice.state === 'idle' ? 'problem' : voice.state;
 
@@ -210,7 +209,7 @@ export default function Speak({ meta, operator, notify, refresh, go }: Shared) {
       <section className="hero stage" aria-labelledby="ask-title">
         {/* Farm scene behind the glass: cow and milk cans on the left, farmhouse and windmill on the right. */}
         <div className="stage-art" aria-hidden="true" />
-        <p className="stage-hello">{hello}. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
+        <p className="stage-hello">Namaste. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
         <h1 className="ask" id="ask-title">Boliye, kya karna <span className="ask-hi">hai?</span></h1>
 
         <div className="mic-wrap" data-state={micState}>
