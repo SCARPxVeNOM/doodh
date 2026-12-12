@@ -2,6 +2,7 @@ import express from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const cookieName = 'doodh_session';
+const ticketErrors = new Set(['TICKET_EXPIRED', 'INVITE_EXPIRED']);
 const validPhone = (value) => typeof value === 'string' && /^\+[1-9]\d{7,14}$/.test(value);
 const cookieToken = (req) => req.get('cookie')?.split(/;\s*/).find(s => s.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 
@@ -28,6 +29,7 @@ export function createSessionRouter({identityStore, phoneVerifier, secureCookies
     const requestedAt = now();
     for (const [key, at] of issued) if (at <= requestedAt - 60_000) issued.delete(key);
     if (issued.has(phone) || issued.size >= 30) return res.status(429).json({error:'Please wait before requesting another code.'});
+    if (!identityStore.reserveCode(phone)) return res.status(429).json({error:'Is number ke aaj ke SMS code poore ho gaye. Kal phir koshish kariye.'});
     issued.set(phone, requestedAt);
     try {
       await phoneVerifier.start(phone);
@@ -36,19 +38,34 @@ export function createSessionRouter({identityStore, phoneVerifier, secureCookies
       res.status(error.status === 429 ? 429 : 503).json({error:'Could not send the verification code. Try again later.'});
     }
   });
+  function startSession(req, res, session) {
+    identityStore.revokeSession(req.sessionToken);
+    res.cookie(cookieName, session.token, {...cookies, expires:new Date(session.expiresAt)});
+    res.json({status:'signed_in', privateMode:true, member:session.member});
+  }
+  // The second half of a first sign-in: the phone is already verified, so no second SMS code.
+  const withTicket = (finish) => (req, res) => {
+    try {
+      startSession(req, res, finish(req.body || {}));
+    } catch (error) {
+      if (ticketErrors.has(error.code)) return res.status(401).json({error:error.message});
+      if (error.code === 'INVALID_INPUT') return res.status(400).json({error:error.message});
+      throw error;
+    }
+  };
+  router.post('/auth/register', withTicket(({ticket, name, locality, shopName}) => identityStore.register(ticket, {name, locality, shopName})));
+  router.post('/auth/join', withTicket(({ticket}) => identityStore.joinInvitedDairy(ticket)));
   router.post('/auth/login', async (req, res) => {
-    const {phone, code, name, locality, shopName} = req.body || {};
+    const {phone, code} = req.body || {};
     if (!validPhone(phone) || typeof code !== 'string' || !/^\d{4,10}$/.test(code)) {
       return res.status(400).json({error:'Enter your phone number and verification code.'});
     }
     try {
       if (!(await phoneVerifier.verify(phone, code))) return res.status(401).json({error:'Invalid or expired verification code.'});
-      const session = identityStore.signInVerifiedOwner(phone, {name, locality, shopName});
-      identityStore.revokeSession(req.sessionToken);
-      res.cookie(cookieName, session.token, {...cookies, expires:new Date(session.expiresAt)});
-      res.json({privateMode:true, member:session.member});
+      const result = identityStore.signInVerifiedPhone(phone);
+      if (result.status === 'signed_in') return startSession(req, res, result);
+      res.json(result);
     } catch (error) {
-      if (error.code === 'INVALID_INPUT') return res.status(400).json({error:error.message});
       res.status(error.status === 429 ? 429 : 503).json({error:'Sign-in is temporarily unavailable.'});
     }
   });

@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBusinessDbResolver } from './business-db.js';
-import { createIdentityStore } from './identity.js';
-import { createPhoneVerifier } from './phone-verifier.js';
+import { createIdentityStore, dairyName } from './identity.js';
+import { createPhoneVerifier, createTestVerifier } from './phone-verifier.js';
 import { createDraftProofs, createSessionRouter } from './session-http.js';
 import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, tx } from './db.js';
@@ -56,7 +56,7 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
   const today = () => todayIST();
   // Where receipt links point. PUBLIC_URL wins, so a phone outside the house can open them.
   const origin = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-  const business = () => privateMember ? (privateMember.shopName || privateMember.locality + ' Dairy') : (process.env.BUSINESS_NAME || 'DairySathi Doodh Seva');
+  const business = () => privateMember ? dairyName(privateMember) : (process.env.BUSINESS_NAME || 'DairySathi Doodh Seva');
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
   };
@@ -498,7 +498,8 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
 }
 
 async function startPrivateServer() {
-  const phoneVerifier = createPhoneVerifier();
+  const testCode = process.env.TEST_SMS_CODE;
+  const phoneVerifier = testCode ? createTestVerifier(process.env) : createPhoneVerifier();
   const root = path.resolve(process.env.PRIVATE_DATA_DIR || './data/private');
   mkdirSync(root, {recursive:true});
   const central = new DatabaseSync(path.join(root,'identity.sqlite'));
@@ -506,9 +507,11 @@ async function startPrivateServer() {
   const {createReceiptShares} = await import('./receipt-shares.js');
   const app = createPrivateApp({
     identityStore:createIdentityStore(central), resolveDairy:id => resolver.resolve(id),
-    phoneVerifier, receiptShares:createReceiptShares(central),
+    phoneVerifier, receiptShares:createReceiptShares(central), secureCookies: !testCode,
   });
-  const server = app.listen(PORT,'0.0.0.0', () => console.log('Private dairy service listening on port ' + PORT));
+  const server = app.listen(PORT, testCode ? '127.0.0.1' : '0.0.0.0', () => {
+    console.log('Private dairy service listening on port ' + PORT + (testCode ? ' (test SMS code, this computer only)' : ''));
+  });
   const shutdown = () => server.close(() => { resolver.close(); central.close(); });
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

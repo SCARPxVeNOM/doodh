@@ -53,48 +53,60 @@ export default function SessionGate({ children }: { children: (member: Member | 
   return children(session.member, logout);
 }
 
+type Verified = { status: 'signed_in' } | { status: 'new'; ticket: string } | { status: 'invited'; ticket: string; dairy: string; name: string };
+type Step = { at: 'phone' } | { at: 'code' } | { at: 'invited'; ticket: string; dairy: string; name: string } | { at: 'profile'; ticket: string };
+
 function PhoneLogin() {
+  const [step, setStep] = useState<Step>({ at: 'phone' });
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
-  const [register, setRegister] = useState(false);
   const [name, setName] = useState('');
   const [locality, setLocality] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const digits = phone.replace(/[\s()-]/g, '');
+  const international = /^\d{10}$/.test(digits) ? '+91' + digits : digits;
+  const post = <T,>(path: string, body: unknown) => api<T>('/api/auth/' + path, { method: 'POST', body });
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError('');
     setBusy(true);
-    const digits = phone.replace(/[\s()-]/g, '');
-    const international = /^\d{10}$/.test(digits) ? '+91' + digits : digits;
     try {
-      if (sent) {
-        await api('/api/auth/login', { method: 'POST', body: { phone: international, code, ...(register && { name, locality }) } });
-        announceSessionChange();
+      if (step.at === 'phone') {
+        await post('code', { phone: international });
+        setStep({ at: 'code' });
+      } else if (step.at === 'code') {
+        const result = await post<Verified>('login', { phone: international, code });
+        if (result.status === 'new') setStep({ at: 'profile', ticket: result.ticket });
+        else if (result.status === 'invited') setStep({ at: 'invited', ticket: result.ticket, dairy: result.dairy, name: result.name });
+        else announceSessionChange();
       } else {
-        await api('/api/auth/code', { method: 'POST', body: { phone: international } });
-        setSent(true);
+        if (step.at === 'invited') await post('join', { ticket: step.ticket });
+        else await post('register', { ticket: step.ticket, name, locality });
+        announceSessionChange();
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Phir koshish karein.'); }
     finally { setBusy(false); }
   }
+  function restart() { setStep({ at: 'phone' }); setCode(''); setError(''); }
   const field = 'rounded-lg border border-input bg-background p-2 text-base text-foreground';
+  const go = { phone: 'SMS code mangaiye', code: 'Aage badhein', invited: 'Haan, judna hai', profile: 'Khata kholein' }[step.at];
   return <main className="mx-auto my-12 w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground">
     <div className="wordmark"><Logo /><span className="wordmark-text">Dairy<span>Sathi</span></span></div>
-    <h1 className="page-title">Apna khata kholein</h1>
+    <h1 className="page-title">{step.at === 'invited' ? `${step.name}, ${step.dairy} mein judna hai?` : 'Apna khata kholein'}</h1>
     <form className="grid gap-4" onSubmit={submit}>
-      <label className="grid gap-1">Mobile number<input className={field} autoComplete="tel" type="tel" placeholder="98765 43210" required readOnly={sent} value={phone} onChange={e => setPhone(e.target.value)} /></label>
-      <label><input type="checkbox" checked={register} onChange={e => setRegister(e.target.checked)} /> Pehli baar khata khol rahe hain</label>
-      {register && <>
-        <label className="grid gap-1">Aapka naam<input className={field} autoComplete="name" required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label>
+      {(step.at === 'phone' || step.at === 'code') && <label className="grid gap-1">Mobile number<input className={field} autoComplete="tel" type="tel" placeholder="98765 43210" required readOnly={step.at === 'code'} value={phone} onChange={e => setPhone(e.target.value)} /></label>}
+      {step.at === 'code' && <label className="grid gap-1">SMS ka code<input className={field} inputMode="numeric" autoComplete="one-time-code" autoFocus required value={code} onChange={e => setCode(e.target.value.trim())} /></label>}
+      {step.at === 'invited' && <p>Aap is dairy ka poora khata dekh aur badal sakenge.</p>}
+      {step.at === 'profile' && <>
+        <label className="grid gap-1">Aapka naam<input className={field} autoComplete="name" autoFocus required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label>
         <label className="grid gap-1">Gaon ya mohalla<input className={field} required maxLength={200} value={locality} onChange={e => setLocality(e.target.value)} /></label>
       </>}
-      {sent && <label className="grid gap-1">SMS ka code<input className={field} inputMode="numeric" autoComplete="one-time-code" autoFocus required value={code} onChange={e => setCode(e.target.value.trim())} /></label>}
       {error && <p role="alert">{error}</p>}
-      <Button type="submit" disabled={busy}>{busy ? 'Rukiye…' : sent ? 'Khata kholein' : 'SMS code mangaiye'}</Button>
-      {sent && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setSent(false); setCode(''); setError(''); }}>Number badlein ya naya code mangayein</Button>}
+      <Button type="submit" disabled={busy}>{busy ? 'Rukiye…' : go}</Button>
+      {step.at === 'invited' && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setError(''); setStep({ at: 'profile', ticket: step.ticket }); }}>Nahi, apna alag khata kholein</Button>}
+      {step.at !== 'phone' && <Button variant="ghost" type="button" disabled={busy} onClick={restart}>Number badlein ya naya code mangayein</Button>}
     </form>
   </main>;
 }

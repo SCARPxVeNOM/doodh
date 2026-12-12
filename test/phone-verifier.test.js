@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhoneVerifier } from '../server/phone-verifier.js';
+import { createPhoneVerifier, createTestVerifier } from '../server/phone-verifier.js';
 
 const service = 'VA' + '1'.repeat(32);
 const config = {TWILIO_ACCOUNT_SID:'AC' + '2'.repeat(32), TWILIO_AUTH_TOKEN:'test-only', TWILIO_VERIFY_SERVICE_SID:service};
@@ -30,4 +30,13 @@ test('Twilio Verify sends SMS and accepts only an approval for this service and 
   assert.equal(await verifier.verify(phone, '123456'), false);
   httpStatus = 503;
   await assert.rejects(verifier.verify(phone, '123456'), {status:503});
+});
+
+test('the test SMS code is refused on a public server', async () => {
+  assert.throws(() => createTestVerifier({ TEST_SMS_CODE: '123' }), /6 digits/);
+  assert.throws(() => createTestVerifier({ TEST_SMS_CODE: '123456', NODE_ENV: 'production' }), /public server/);
+  assert.throws(() => createTestVerifier({ TEST_SMS_CODE: '123456', PUBLIC_URL: 'https://doodh.example.com' }), /public server/);
+  const verifier = createTestVerifier({ TEST_SMS_CODE: '123456' });
+  assert.equal(await verifier.verify('+919876543210', '123456'), true);
+  assert.equal(await verifier.verify('+919876543210', '000000'), false);
 });

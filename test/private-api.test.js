@@ -56,8 +56,12 @@ async function startPrivateService(t) {
   }
   async function login(phone, name) {
     await ok('/auth/code', null, { phone });
-    const response = await request('/auth/login', null, { phone, code: '123456', name, locality: 'Dehradun' });
-    assert.equal(response.status, 200, await response.text());
+    let response = await request('/auth/login', null, { phone, code: '123456' });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    if (result.status === 'new') response = await request('/auth/register', null, { ticket: result.ticket, name, locality: 'Dehradun' });
+    if (result.status === 'invited') response = await request('/auth/join', null, { ticket: result.ticket });
+    assert.equal(response.status, 200);
     const cookie = response.headers.get('set-cookie');
     assert.match(cookie, /HttpOnly/i);
     return cookie.split(';')[0];
@@ -120,4 +124,17 @@ test('two businesses with a Ramu at the same ID keep cards, voice drafts and mut
   assert.equal((await request('/tasks/' + task.id + '/undo', b, {})).status, 404);
   assert.equal((await ok('/tasks', a)).undone, 0);
   assert.equal((await ok('/tasks', b)).total, 0);
+});
+
+test('a first sign-in needs one SMS code, and the sixth code in a day is refused', async (t) => {
+  const { request, ok, advance } = await startPrivateService(t);
+  await ok('/auth/code', null, { phone: firstPhone });
+  const { status, ticket } = await ok('/auth/login', null, { phone: firstPhone, code: '123456' });
+  assert.equal(status, 'new');
+  assert.equal((await request('/auth/register', null, { ticket, name: 'Asha' })).status, 400);
+  assert.equal((await ok('/auth/register', null, { ticket, name: 'Asha', locality: 'Dehradun' })).member.name, 'Asha');
+  assert.equal((await request('/auth/register', null, { ticket, name: 'Asha', locality: 'Dehradun' })).status, 401);
+  for (let i = 0; i < 4; i++) { advance(60_000); await ok('/auth/code', null, { phone: firstPhone }); }
+  advance(60_000);
+  assert.equal((await request('/auth/code', null, { phone: firstPhone })).status, 429);
 });

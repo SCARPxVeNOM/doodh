@@ -30,3 +30,13 @@ export function createPhoneVerifier({
     },
   };
 }
+
+/** A fixed code for trying the app on one computer. The caller must listen on 127.0.0.1 only. */
+export function createTestVerifier({ TEST_SMS_CODE: code, NODE_ENV, PUBLIC_URL }) {
+  if (!/^\d{6}$/.test(code || '')) throw new Error('TEST_SMS_CODE must be 6 digits.');
+  if (NODE_ENV === 'production' || PUBLIC_URL) throw new Error('TEST_SMS_CODE cannot be used on a public server.');
+  return {
+    async start() {},
+    async verify(_phone, entered) { return entered === code; },
+  };
+}

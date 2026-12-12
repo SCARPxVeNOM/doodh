@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import { waLink, whatsappText } from './bill.js';
 import { todayIST } from './dates.js';
+import { dairyName } from './identity.js';
 import { receiptData, receiptFileName, receiptPdf } from './receipt.js';
 
 const hash = (token) => createHash('sha256').update(token).digest('hex');
@@ -49,7 +50,7 @@ export function createReceiptShares(identityDb) {
         if (!row) return res.status(404).json({ error: 'Final bill nahi mila.' });
         const statement = JSON.parse(row.snapshot);
         const customer = { id, name: row.name, phone: row.phone };
-        const settings = { business: member.shopName || member.name, upiId: member.upiId || '', today: todayIST() };
+        const settings = { business: dairyName(member), upiId: member.upiId || '', today: todayIST() };
         const receipt = receiptData(customer, statement, settings);
         const token = randomBytes(32).toString('base64url');
         const origin = process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
