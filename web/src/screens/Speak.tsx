@@ -17,6 +17,7 @@ const SAY_LIKE = [
   'Grahak add karo naam Ramu, 2 litre subah, 60 rupaye litre',
   'Sabka hisaab kar do',
   'Sabko receipt bhej do',
+  '20 litre doodh bechna hai, kal subah aath baje tak',
   'Amit ka 1000 wala payment cancel karo',
   'रमेश को आधा लीटर कंपनसेशन दिया',
 ];
@@ -89,7 +90,7 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
     else if (p.conflicts.length) say += ` Dhyan dijiye. ${p.conflicts[0].message}`;
     else if (canSave) say += ' Sahi hai?';
     speak(say, () => {
-      if (!handsFree.current || !canListen) return;
+      if (!handsFree.current || !canListen || p.call) return; // the phone call needs the mic now
       if (q) voice.listen(heard((t) => answerSpoken(q.field, t)));
       else if (canSave) voice.listen(heard(confirmSpoken));
       else if (offerSend) voice.listen(heard(sendAllSpoken));
@@ -163,8 +164,8 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
         const undo = out.undo?.audit ? out.undo : null;
         // A misheard name or date can be taken back in one tap. The record is voided, never erased.
         notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo, taskId) } : undefined);
-        clear();
-        speak(msg);
+        if (out.next) show({ ...out.next, readback: `${msg} ${out.next.readback}` });
+        else { clear(); speak(msg); }
         refresh();
       } else if (out.preview) {
         show(out.preview);
@@ -222,7 +223,8 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
     task.input('typed');
     const q = preview?.questions.find((x) => !x.soft);
     // A short reply while a question is open answers it; anything longer is a new instruction.
-    if (q && v.split(/\s+/).length <= 3) answerSpoken(q.field, v); else send(v);
+    // The match list takes any reply: "pehle wale ko phone lagao" needs to know who was first.
+    if (q && (q.field === 'match' || v.split(/\s+/).length <= 3)) answerSpoken(q.field, v); else send(v);
   }
 
   const setLanguage = (l: string) => { setLang(l); storage.set('lang', l); };

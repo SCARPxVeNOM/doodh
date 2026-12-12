@@ -240,7 +240,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       return {
         ...blank(at), matches: [card(post)], call: { name: who.name, phone: who.phone, label: number },
         readback: `${who.name} ka number ${number.split('').join(' ')}. Button dabakar phone lagaiye.`,
-        questions: [{ field: 'match', question: 'Baat na bane to boliye: agla batao.', soft: true,
+        questions: [{ field: 'match', question: 'Baat na bane to boliye: agla batao.',
           options: [{ value: 'next', label: 'Nahi bani, agla batao' }, { value: 'done', label: 'Baat ho gayi' }] }],
       };
     } catch (error) {

@@ -5,7 +5,9 @@ export type Intent =
   | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
   | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill'
-  | 'family_add' | 'family_remove' | 'family_logout';
+  | 'family_add' | 'family_remove' | 'family_logout'
+  | 'bazaar_info' | 'bazaar_which' | 'bazaar_post' | 'bazaar_find' | 'bazaar_pickup' | 'bazaar_undo' | 'bazaar_balance' | 'bazaar_hold'
+  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave';
 
 export interface Command {
   text?: string;
@@ -61,7 +63,7 @@ export interface Question {
   field: string;
   question: string;
   options: { value: string | number; label: string }[];
-  kind?: 'select' | 'number' | 'text' | 'date';
+  kind?: 'select' | 'number' | 'text' | 'date' | 'place';
   soft?: boolean;
 }
 
@@ -102,7 +104,14 @@ export interface CustomersReport {
 
 export interface PendingRow { id: number; name: string; phone?: string; due: number; running: number; balance: number; lastMonth: string; reminder?: string; waLink?: string | null }
 
+/** One Bazaar post as others see it. The server never sends coordinates, and a number only in `call`. */
+export interface Match { id: string; name: string; locality: string; distance: string; litres: string; milk: string; price: string | null; until: string; fat: string | null }
+
 export interface Preview {
+  /** Bazaar: what will be saved, already in words. */
+  details?: [string, string][];
+  matches?: Match[];
+  call?: { name: string; phone: string; label: string };
   command: Command;
   readback: string;
   questions: Question[];
@@ -129,6 +138,8 @@ export interface SalesReport { from: string; to: string; rows: SalesRow[]; litre
 export interface CommitResult {
   ok: boolean; message?: string; error?: string; conflicts?: Conflict[];
   preview?: Preview;
+  /** A new Bazaar post: who is already on the other side. */
+  next?: Preview;
   /** The save's entry in the family log: "Wapas lo" takes back exactly what it did. */
   undo?: { audit?: number; events: number[]; payments: number[] };
 }

@@ -101,6 +101,7 @@ test('post, find, call: the buyer hears the offer and gets the number only when 
   assert.doesNotMatch(JSON.stringify(card), /9876543210|"lat"|"lng"|30\.28/);
   const called = await bina.say('haan');
   assert.deepEqual(called.call, { name: 'Asha Dairy', phone: phones.asha, label: '9876543210' });
+  assert.equal(called.questions[0].soft, undefined); // the screen sends a typed reply to a soft question somewhere else
   assert.match((await bina.say('baat ho gayi')).readback, /^Badhiya/);
 });
 

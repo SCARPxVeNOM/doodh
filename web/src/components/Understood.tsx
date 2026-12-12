@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, LogOut, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
+  Ban, CalendarOff, MapPin, Phone, Store, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, LogOut, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -41,6 +41,20 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   family_add: { label: 'Parivaar mein jodna', icon: UserPlus },
   family_remove: { label: 'App se hatana', icon: UserMinus },
   family_logout: { label: 'Sab phone se logout', icon: LogOut },
+  bazaar_info: { label: 'Bazaar', icon: Store },
+  bazaar_which: { label: 'Khata ya Bazaar?', icon: HelpCircle },
+  bazaar_post: { label: 'Bazaar mein post', icon: Store },
+  bazaar_find: { label: 'Bazaar mein paas ke log', icon: Store },
+  bazaar_pickup: { label: 'Bazaar ka doodh', icon: Store },
+  bazaar_undo: { label: 'Bazaar ki entry wapas', icon: Undo2 },
+  bazaar_balance: { label: 'Aapki Bazaar posts', icon: Store },
+  bazaar_hold: { label: 'Aapki Bazaar post', icon: Store },
+  bazaar_edit: { label: 'Bazaar post badalna', icon: PenLine },
+  bazaar_place: { label: 'Aapki jagah', icon: MapPin },
+  bazaar_block: { label: 'Block karna', icon: Ban },
+  bazaar_unblock: { label: 'Block hatana', icon: Undo2 },
+  bazaar_report: { label: 'Shikayat', icon: TriangleAlert },
+  bazaar_leave: { label: 'Bazaar chhodna', icon: LogOut },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
 
@@ -111,7 +125,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
   const label = c.measure === 'collected' ? 'Kitna paisa aaya' : c.intent === 'query_delivery' && c.from ? 'Kitna doodh gaya' : kind.label;
   const q = p.questions.find((x) => !x.soft) || p.questions[0];
   const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
-  const list = facts(c);
+  const list = p.details || facts(c);
   // "Sabko receipt bhej do" opens the one-by-one sending straight away; "haan" to the question does too.
   const [sending, setSending] = useState(Boolean(c.send));
   useEffect(() => { if (c.send) setSending(true); }, [c.send]);
@@ -131,6 +145,21 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
       )}
 
       {p.unresolved && <div className="note warn"><CircleAlert />“{p.unresolved}” se jawab nahi mila. Neeche se chuniye ya dobara boliye.</div>}
+      {p.matches && (
+        <ul className="dues matches" aria-label="Bazaar mein mile log">
+          {p.matches.map((m) => (
+            <li key={m.id}>
+              <div>
+                <strong>{m.name}</strong>
+                <div className="faint small">{m.locality}, {m.distance}</div>
+                <div className="faint small">{m.until} tak{m.fat ? `. ${m.fat}` : ''}</div>
+              </div>
+              <div className="num">{m.litres}<div className="faint small">{[m.milk, m.price].filter(Boolean).join(', ')}</div></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.call && <Button asChild variant="success" size="lg" className="call-btn"><a href={`tel:${p.call.phone}`}><Phone />{p.call.name} ko phone lagaiye, {p.call.label}</a></Button>}
       {q && <Ask q={q} onAnswer={onAnswer} />}
       {p.warnings.map((w) => <div className="note warn" key={w}><TriangleAlert />{w}</div>)}
       {p.conflicts.map((x) => (
@@ -261,12 +290,23 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
   );
 }
 
+// The app's only use of the phone's location: "lat,lng,accuracy in metres", or "denied".
+function locate(done: (value: string) => void) {
+  if (!navigator.geolocation) { done('denied'); return; }
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => done(`${coords.latitude},${coords.longitude},${Math.round(coords.accuracy)}`),
+    () => done('denied'),
+    { enableHighAccuracy: true, timeout: 15_000, maximumAge: 300_000 },
+  );
+}
+
 function Ask({ q, onAnswer }: { q: Question; onAnswer: Props['onAnswer'] }) {
   const [v, setV] = useState('');
   const typed = q.kind === 'number' || q.kind === 'text' || q.kind === 'date';
   return (
     <div className="ask-block">
       <p>{q.question}</p>
+      {q.kind === 'place' && <Button onClick={() => locate((v) => onAnswer('place', v))}><MapPin />Phone ki location dijiye</Button>}
       {q.kind === 'select' ? (
         <select className="field" defaultValue="" onChange={(e) => e.target.value && onAnswer(q.field, e.target.value)} aria-label={q.question}>
           <option value="" disabled>Grahak chuniye</option>
