@@ -85,6 +85,8 @@ Family members share one khata. The owner says "Parivaar mein Suresh ko jodo" an
 
 Signed-in businesses buy and sell milk from the same mic: "20 litre doodh bechna hai, kal subah aath baje tak", "kaun doodh bech raha hai", "aath litre bik gaya", "meri post rok do". Posts live in `bazaar.sqlite` beside `identity.sqlite`, never in a dairy's khata. Back up both. The phone's location works only over HTTPS or on localhost. Without it the owner picks from `server/localities.json`; check those places on a map before launch.
 
+**Alerts.** "Paas mein doodh aaye to batana" or "koi kharidar aaye to batana" turns them on and "alert band karo" turns them off; they are off until asked for. While the Bolo screen is open, a new matching post within 5 km is shown and spoken, once per shop. An owner is also told once when a post runs out of time. Between 9 pm and 5 am alerts are shown but not spoken. They do not reach a closed app or a locked phone.
+
 Complaints ("iski report karo") are reviewed by hand:
 
 ```bash

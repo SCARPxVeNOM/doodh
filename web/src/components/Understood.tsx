@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  Ban, CalendarOff, MapPin, Phone, Store, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, LogOut, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
+  Ban, Bell, CalendarOff, MapPin, Phone, Store, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, LogOut, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -54,6 +54,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   bazaar_block: { label: 'Block karna', icon: Ban },
   bazaar_unblock: { label: 'Block hatana', icon: Undo2 },
   bazaar_report: { label: 'Shikayat', icon: TriangleAlert },
+  bazaar_alert: { label: 'Bazaar ke alert', icon: Bell },
   bazaar_leave: { label: 'Bazaar chhodna', icon: LogOut },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };

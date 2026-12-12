@@ -208,6 +208,24 @@ export function changeBy(text) {
 
 const command = (text, intent, more = {}) => ({ text, intent, customer: null, candidates: [], missing: [], ...more });
 
+const ALERT = /^(?:al[ae]ra?ts?|alarat|notifi\w+)$/;
+// "Paas mein doodh aaye to batana", "alert band karo". direction is this shop's own side, as in a post. null: not about alerts.
+function alertIn(text, { sk, any, says }, what, board) {
+  if (someone(sk.filter((w) => !ALERT.test(w)))) return null;
+  const named = any(ALERT);
+  const off = (named && says(/\b(?:band|rok|hata|off|mat|nahin?|cancel|stop)/)) || says(/\bbatana band\b/);
+  if (off) return command(text, 'bazaar_alert', { on: false });
+  if (any(KHATA) || any(/^(?:nahin?|mat|kita?n[aie]|kam)$/)) return null;
+  // "Sharma ji doodh lene aaye to", "doodh mila to": one household, or something already over.
+  if (sk.some((w) => w !== 'sab' && TITLE.test(w)) || says(/\b(?:mila|liya|aya|diya) to\b/)) return null;
+  const tellMe = says(/\b(?:to|tab|jab)\b.*\b(?:batana|bata de|bata dij|kabar|inform|alert)/) || says(/\b(?:batana|kabar kar\w*) jab\b/);
+  const about = any(MILK) || any(BUY) || board;
+  if (!(tellMe && about) && !(named && (about || !any(MONEY)))) return null;
+  if (named && !tellMe && says(/\bhai\b/) && !any(WANT)) return command(text, 'bazaar_alert', { on: null });
+  const buyers = (any(BUY) || (any(WANT) && !says(/\bal[ae]ra?ts? cah/)) || says(/\blen[ae] val/)) && !says(/\b(?:muje|mujko|ham|hame|hamko|hamen)\b.*\b(?:cahi|karidna)/);
+  return command(text, 'bazaar_alert', { on: true, direction: buyers ? 'sell' : any(MILK) ? 'buy' : null, milk: what.milk });
+}
+
 // Decides between khata and Bazaar (spec section 3). Returns null for the khata, or a Bazaar command.
 // openPosts are this business's own posts; they decide whether "das litre diya" is a question.
 export function parseBazaar(text, { customers = [], openPosts = [], now }) {
@@ -220,6 +238,9 @@ export function parseBazaar(text, { customers = [], openPosts = [], now }) {
   // A known grahak is named: the khata, always.
   const known = namedIn(sk, customers);
   if (known.customer || known.candidates.length) return null;
+
+  const alert = alertIn(text, { sk, any, says }, what, bazaar || post);
+  if (alert) return alert;
 
   // Sentences about the Bazaar itself.
   if (bazaar && says(/\b(?:bajar|mandi|market) (?:ko |se |mein |me )*(?:ch?o[dr]|leave|band kar|nikal|hat|bahar)/)) return command(text, 'bazaar_leave');

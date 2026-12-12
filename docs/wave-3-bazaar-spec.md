@@ -146,4 +146,4 @@ Each step starts with failing tests and ends with the full tests, typecheck and 
 
 ## 9. Not in this build
 
-Payments, alerts, curd and paneer, dictated business purchases and sales, ratings, chat, delivery tracking, price suggestions and full offline use.
+Payments, curd and paneer, dictated business purchases and sales, ratings, chat, delivery tracking, price suggestions and full offline use. Alerts were added afterwards (see the README); phone notifications for a closed app are still not built.

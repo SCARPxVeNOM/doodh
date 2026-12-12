@@ -20,6 +20,7 @@ const YES_NO = [{ value: 'yes', label: 'Haan' }, { value: 'no', label: 'Nahi' }]
 
 const litres = (ml) => (ml === 500 ? 'aadha litre' : ml === 250 ? 'paav litre' : `${(ml / 1000).toLocaleString('en-IN')} litre`);
 const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN')} litre`;
+const otherSide = (direction) => (direction === 'sell' ? 'buy' : 'sell');
 const about = (km) => (km < 1 ? '1 km se kam' : `lagbhag ${Math.round(km)} km`);
 const milkOf = (p) => `${p.milk ? `${MILK[p.milk]} ka ` : ''}doodh${p.slot ? ` (${p.slot === 'morning' ? 'subah' : 'shaam'} ka)` : ''}`;
 // "Mangalvar 15 Dec, subah 8 baje", always in India time.
@@ -143,6 +144,16 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       };
     },
 
+    bazaar_alert(cmd, member) {
+      const set = store.alerts(member);
+      const name = (wants, milk) => `${milkOf({ milk })} ${wants === 'sell' ? 'bikne aaye' : 'kharidne wala aaye'}`;
+      if (cmd.on === null) return tell(cmd, set.length ? `Bazaar ke alert chalu hain: ${set.map((a) => name(a.wants, a.milk)).join(', aur ')}.` : 'Bazaar ke alert band hain.');
+      if (!cmd.on) return set.length ? save(cmd, 'Bazaar ke alert band honge.') : tell(cmd, 'Bazaar ke alert pehle se band hain.');
+      if (!store.place(member)) return askPlace(cmd);
+      if (!cmd.direction) return ask(cmd, 'direction', 'Doodh bechna hai ya kharidna hai?', [{ value: 'sell', label: 'Bechna hai' }, { value: 'buy', label: 'Kharidna hai' }]);
+      return save(cmd, `5 km ke andar ${name(otherSide(cmd.direction), cmd.milk)} to yahin bataya jayega. App khuli rakhiye.`);
+    },
+
     // cmd.matches: the posts just read out. cmd.focus: the one being talked about. The app sends both back.
     bazaar_find(cmd, member) {
       if (!store.place(member)) return askPlace(cmd);
@@ -152,6 +163,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
         cmd.seen = [...cmd.seen, ...cmd.matches];
         cmd.focus = cmd.matches.length === 1 ? cmd.matches[0] : null;
         cmd.page = 'keep';
+        store.tell(member, cmd.matches); // read out now, so never an alert later
       }
       if (!cmd.matches.length) {
         const more = cmd.seen.length ? 'Aur koi' : 'Abhi koi';
@@ -373,6 +385,12 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       store.create(member, { ...cmd, quantityMl: cmd.ml });
       return { message: 'Bazaar mein post lag gayi.', search: { direction: cmd.direction === 'sell' ? 'buy' : 'sell', milk: cmd.milk ?? null } };
     },
+    bazaar_alert(cmd, member) {
+      if (!cmd.on) { store.clearAlerts(member); return { message: 'Alert band kar diye.' }; }
+      const wants = otherSide(cmd.direction);
+      store.setAlert(member, { wants, milk: cmd.milk });
+      return { message: 'Alert chalu kar diya.', search: { direction: wants, milk: cmd.milk ?? null } };
+    },
     bazaar_pickup(cmd, member) {
       const { leftMl } = store.pickup(member, { postId: cmd.postId, version: cmd.version, ml: cmd.ml });
       return { message: `Bazaar mein likh diya. ${leftMl ? `${litres(leftMl)} baaki.` : 'Post poori ho gayi.'}` };
@@ -413,7 +431,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     const named = namedIn(words(text), customers);
     if (named.customer || named.candidates.length) return true;
     const intent = parseBazaar(text, { customers, openPosts: ownPosts(member), now: now() })?.intent;
-    if (field === 'match') return ['bazaar_hold', 'bazaar_edit', 'bazaar_balance', 'bazaar_pickup', 'bazaar_which', 'bazaar_undo', 'bazaar_leave', 'bazaar_place', 'bazaar_unblock'].includes(intent);
+    if (field === 'match') return ['bazaar_hold', 'bazaar_edit', 'bazaar_balance', 'bazaar_pickup', 'bazaar_which', 'bazaar_undo', 'bazaar_leave', 'bazaar_place', 'bazaar_unblock', 'bazaar_alert'].includes(intent);
     if (intent && intent !== cmd.intent && intent !== 'bazaar_info' && (intent !== 'bazaar_post' || YES_NO_FIELDS.has(field))) return true;
     return KHATA_WHOLE.has(parseCommand(text, { customers, today: new Date(now() + 5.5 * 3600_000).toISOString().slice(0, 10) }).intent);
   }
@@ -446,7 +464,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     const { member } = req;
     let command = understand(req, text);
     if (command && isException(text)) command = null; // "gaay ka doodh chhod kar": never gaay ka
-    if (text && !parseFamily(text) && (!command || isDoubtful(text))) {
+    // "Agar doodh aaye to batana": the "agar" is the alert itself.
+    if (text && !parseFamily(text) && command?.intent !== 'bazaar_alert' && (!command || isDoubtful(text))) {
       const db = resolveDairy(member.businessId);
       const customers = db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
       const today = todayIST();
@@ -460,6 +479,29 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     if (!command) return toKhata(req, text, next);
     res.json(signed(req, preview(command, member)));
   }
+
+  // The open app asks for this. One thing at a time, each told to a shop only once: a match it asked for, or its own post running out.
+  function nextAlert(member) {
+    if (store.suspended(member)) return null;
+    for (const { wants, milk } of store.alerts(member)) {
+      const [post] = store.untold(member, search(member, { direction: wants, milk }));
+      if (!post) continue;
+      store.tell(member, [post.id]);
+      const shown = preview({ text: '', intent: 'bazaar_find', customer: null, direction: wants, milk, ml: null, km: 5, seen: [post.id], matches: [post.id], focus: post.id, page: 'keep', operationId: randomUUID() }, member);
+      const { name, price } = card(post);
+      return { ...shown, readback: `Paas mein ${litres(post.leftMl)} ${milkOf(post)} ${wants === 'sell' ? 'bik raha hai' : 'chahiye'}, ${about(post.km)} door. ${name}${price ? `, ${price}` : ''}.` };
+    }
+    const [over] = store.untold(member, ownPosts(member, (p) => p.status === 'expired'));
+    if (!over) return null;
+    store.tell(member, [over.id]);
+    const say = `Aapki ${litres(over.quantityMl)} wali post ka time khatam. ${litres(over.leftMl)} ${over.direction === 'sell' ? 'bacha tha' : 'aur chahiye tha'}.`;
+    return tell({ text: '', intent: 'bazaar_info', customer: null, missing: [], say }, say);
+  }
+  router.post('/api/alerts', (req, res) => {
+    const alert = nextAlert(req.member);
+    const hour = new Date(now() + 5.5 * 3600_000).getUTCHours();
+    res.json({ alert: alert && { ...signed(req, alert), quiet: hour >= 21 || hour < 5 } });
+  });
 
   router.post('/api/parse', (req, res, next) => {
     begin(req, res, next, String(req.body?.text || '').trim().slice(0, 500)).catch(next);

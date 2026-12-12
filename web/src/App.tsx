@@ -28,6 +28,7 @@ const VIEWS: View[] = ['speak', 'delivery', 'customers', 'accounts', 'log'];
 const tabOf = (v: View): View => (v === 'delivery' ? 'customers' : v);
 
 export interface Shared {
+  signedIn: boolean; // a business of its own, so it has the Bazaar
   meta: Meta;
   operator: string;
   tick: number; // bumps whenever either family phone saves something
@@ -113,7 +114,7 @@ function DairyApp({ member, logout }: { member: Member | null; logout: () => Pro
   if (failed) return <div className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p className="page-sub">{failed}. Server chal raha hai, check kariye, phir page refresh kariye.</p></div>;
   if (!meta) return null;
 
-  const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
+  const shared: Shared = { signedIn: Boolean(member), meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
   const signOut = <Button variant="outline" onClick={() => logout().catch(e => notify(e.message, 'error'))}>Sign out</Button>;
   const screen = {
     speak: <Speak {...shared} />,

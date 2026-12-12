@@ -7,7 +7,7 @@ export type Intent =
   | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill'
   | 'family_add' | 'family_remove' | 'family_logout'
   | 'bazaar_info' | 'bazaar_which' | 'bazaar_post' | 'bazaar_find' | 'bazaar_pickup' | 'bazaar_undo' | 'bazaar_balance' | 'bazaar_hold'
-  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave';
+  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave' | 'bazaar_alert';
 
 export interface Command {
   text?: string;
@@ -108,6 +108,8 @@ export interface PendingRow { id: number; name: string; phone?: string; due: num
 export interface Match { id: string; name: string; locality: string; distance: string; litres: string; milk: string; price: string | null; until: string; fat: string | null }
 
 export interface Preview {
+  /** Bazaar alert at night: shown, not spoken. */
+  quiet?: boolean;
   /** Bazaar: what will be saved, already in words. */
   details?: [string, string][];
   matches?: Match[];

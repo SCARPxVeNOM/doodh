@@ -40,7 +40,12 @@ const LANGS: { code: string; label: string; needsAi?: boolean }[] = [
   { code: 'pa-IN', label: 'ਪੰਜਾਬੀ', needsAi: true },
 ];
 
-export default function Speak({ meta, notify, refresh, go }: Shared) {
+const ALERT_EVERY_MS = 10_000;
+// How long a card stays before an alert may take its place: an answer, or shops nobody called.
+const READING_MS = 60_000;
+const LEFT_OPEN_MS = 10 * 60_000;
+
+export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
   const aiOn = Boolean(meta.ai?.enabled);
   const [lang, setLang] = useState(() => {
     const saved = storage.get('lang') || 'hi-IN';
@@ -68,6 +73,42 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
   }, [voice.state]);
   const previewRef = useRef<Preview | null>(null);
   previewRef.current = preview;
+
+  // Bazaar alerts come only while nobody is in the middle of something: no mic, no typing, no open question.
+  const shownAt = useRef(0);
+  useEffect(() => { shownAt.current = Date.now(); }, [preview]);
+  const busy = useRef(false);
+  busy.current = voice.state !== 'idle' || Boolean(typed) || saving;
+  const open = () => {
+    const p = previewRef.current;
+    if (!p) return false;
+    const age = Date.now() - shownAt.current;
+    if (p.command.intent === 'bazaar_find') return age < LEFT_OPEN_MS;
+    return !p.readOnly || p.questions.length > 0 || age < READING_MS;
+  };
+  useEffect(() => {
+    if (!signedIn) return;
+    let waiting: Preview | null = null; // came just as the person began to speak: shown when they are done
+    let asking = false;
+    let gone = false;
+    const look = async () => {
+      const free = () => !gone && !document.hidden && !busy.current && !open() && !('speechSynthesis' in window && speechSynthesis.speaking);
+      if (asking || !free()) return;
+      asking = true;
+      try { waiting ??= (await api<{ alert: Preview | null }>('/api/alerts', { method: 'POST', body: {} })).alert; }
+      catch { /* offline: the bar at the top says so */ }
+      asking = false;
+      if (!waiting || !free()) return;
+      const alert = waiting;
+      waiting = null;
+      setPreview(alert);
+      // The mic never opens by itself: nobody asked for this just now.
+      if (!alert.quiet) speak([alert.readback, alert.questions[0]?.question].filter(Boolean).join(' '));
+    };
+    look();
+    const t = setInterval(look, ALERT_EVERY_MS);
+    return () => { gone = true; clearInterval(t); };
+  }, [signedIn]);
 
 
   // After every update: read back what was understood, ask what is missing, then listen for the reply.

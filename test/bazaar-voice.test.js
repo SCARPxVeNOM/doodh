@@ -499,3 +499,104 @@ test('"gaay ka doodh chhod kar" is not posted as gaay ka doodh', async (t) => {
   const { asha } = await setup(t);
   assert.equal((await asha.say('gaay ka doodh chhod kar 20 litre doodh bechna hai shaam 6 baje tak')).command.intent, 'unknown');
 });
+
+const alertFor = async (who) => (await who.post('/alerts', {})).alert;
+const sells = (bazaar, who, litres, at, more = {}) => bazaar.create(who.member, { direction: 'sell', quantityMl: litres * 1000, expiresAt: at + 12 * HOUR, ...more });
+
+test('a shop that asked hears about a new post nearby once, and can call from it', async (t) => {
+  const { asha, bina, bazaar, now } = await setup(t);
+  assert.equal(await alertFor(bina), null);
+  sells(bazaar, asha, 5, now());
+  assert.equal(await alertFor(bina), null, 'off until asked for');
+  const card = await bina.say('Paas mein doodh aaye to batana');
+  assert.deepEqual([card.command.intent, card.ready], ['bazaar_alert', true]);
+  assert.equal(await alertFor(bina), null, 'nothing is saved before "haan"');
+  const saved = await bina.yes();
+  assert.equal(saved.next.matches[0].litres, '5 litre', 'milk that is already there is read out at once');
+  assert.equal(await alertFor(bina), null, 'and is not an alert again');
+
+  const post = sells(bazaar, asha, 20, now());
+  assert.equal(await alertFor(asha), null, 'never your own post');
+  const alert = await alertFor(bina);
+  assert.equal(alert.readback, 'Paas mein 20 litre doodh bik raha hai, lagbhag 2 km door. Asha Dairy.');
+  assert.deepEqual(alert.matches.map((m) => m.id), [post.id]);
+  assert.equal(alert.quiet, false);
+  assert.equal(JSON.stringify(alert).includes(phones.asha), false, 'no number before the call');
+  assert.equal(await alertFor(bina), null, 'once only');
+  bina.card = alert;
+  assert.equal((await bina.say('haan phone lagao')).call.phone, phones.asha);
+});
+
+test('alerts follow the side, the milk, the distance, blocks, pauses and "alert band karo"', async (t) => {
+  const { asha, bina, owner, bazaar, now } = await setup(t);
+  const far = owner('chetan', 'Chetan', 'Chetan Chai', { lat: 30.28 + 7 / 111.2, lng: 78 });
+  for (const [who, text] of [[bina, 'bhains ka doodh aaye to batana'], [far, 'paas mein doodh mile to bata dena'], [asha, 'koi kharidne wala aaye to batana']]) { await who.say(text); await who.yes(); who.card = null; }
+  sells(bazaar, asha, 10, now(), { milk: 'cow' });
+  assert.equal(await alertFor(bina), null, 'wrong milk');
+  assert.equal(await alertFor(far), null, 'too far');
+  const held = sells(bazaar, asha, 10, now(), { milk: 'buffalo' });
+  bazaar.hold(asha.member, { postId: held.id, version: 1, kind: 'pause' });
+  assert.equal(await alertFor(bina), null, 'paused');
+  bazaar.hold(asha.member, { postId: held.id, version: 2, kind: 'resume' });
+  assert.ok(await alertFor(bina));
+  bazaar.create(bina.member, { direction: 'buy', quantityMl: 7000, expiresAt: now() + HOUR });
+  assert.equal((await alertFor(asha)).readback, 'Paas mein 7 litre doodh chahiye, lagbhag 2 km door. Bina Chai.');
+
+  assert.equal((await bina.say('alert band karo')).command.intent, 'bazaar_alert');
+  await bina.yes();
+  sells(bazaar, asha, 11, now(), { milk: 'buffalo' });
+  assert.equal(await alertFor(bina), null, 'switched off');
+  await bina.fresh('alert chalu karo');
+  assert.equal(bina.card.questions[0].field, 'direction');
+  await bina.say('kharidna hai');
+  bazaar.block(bina.member, asha.member.businessId);
+  await bina.yes();
+  assert.equal(await alertFor(bina), null, 'blocked');
+});
+
+test('a post that runs out of time is told to its owner once, with what was left', async (t) => {
+  const { asha, bazaar, now, wait } = await setup(t);
+  const post = sells(bazaar, asha, 20, now());
+  bazaar.pickup(asha.member, { postId: post.id, version: 1, ml: 8000 });
+  const sold = sells(bazaar, asha, 5, now());
+  bazaar.pickup(asha.member, { postId: sold.id, version: 1, ml: 5000 });
+  assert.equal(await alertFor(asha), null);
+  wait(12 * HOUR); // ten at night
+  const alert = await alertFor(asha);
+  assert.equal(alert.readback, 'Aapki 20 litre wali post ka time khatam. 12 litre bacha tha.');
+  assert.equal(alert.quiet, true, 'shown, not spoken, between 9 at night and 5 in the morning');
+  assert.equal(await alertFor(asha), null);
+});
+
+test('alert sentences are told apart from the khata, a search and a post', async (t) => {
+  const { asha } = await setup(t);
+  await asha.say('Grahak add karo naam Ramesh, 1 litre subah, 60 rupaye litre');
+  await asha.yes();
+  const is = async (text) => (await asha.fresh(text)).command;
+  for (const text of ['पास में दूध आए तो बताना', 'agar paas mein doodh mile to batana', 'koi doodh beche to bata dena', 'mujhe doodh chahiye, aaye to batana']) {
+    const cmd = await is(text);
+    assert.deepEqual([cmd.intent, cmd.direction, cmd.on, cmd.unsure], ['bazaar_alert', 'buy', true, undefined], text);
+  }
+  for (const text of ['kisi ko doodh chahiye ho to batana', 'koi lene wala aaye to khabar karna doodh ke liye', 'koi kharidar aaye to mujhe batana']) {
+    const cmd = await is(text);
+    assert.deepEqual([cmd.intent, cmd.direction], ['bazaar_alert', 'sell'], text);
+  }
+  assert.equal((await is('doodh ka alert chahiye')).direction, 'buy');
+  assert.deepEqual([(await is('koi nayi post aaye to batana')).intent, asha.card.questions[0].field], ['bazaar_alert', 'direction']);
+  for (const text of ['अलर्ट बंद करो', 'mujhe alert mat bhejo', 'alert ko band karo']) { const cmd = await is(text); assert.deepEqual([cmd.intent, cmd.on], ['bazaar_alert', false], text); }
+  for (const text of ['Ramesh ka doodh aaye to batana', 'paisa aaye to batana', 'aaj doodh nahi aaye to batana', 'koi doodh bech raha ho to batao', 'Sharma ji doodh lene aaye to batana', 'kal doodh kam aaye to batana', 'subah doodh mila to bata dena']) assert.notEqual((await is(text)).intent, 'bazaar_alert', text);
+});
+
+test('leaving the Bazaar also ends alerts', async (t) => {
+  const { asha, bina, bazaar, now } = await setup(t);
+  await bina.say('doodh aaye to batana');
+  await bina.yes();
+  sells(bazaar, asha, 20, now());
+  assert.ok(await alertFor(bina));
+  bina.card = null;
+  await bina.say('Bazaar chhod do');
+  await bina.yes();
+  bazaar.setPlace(bina.member, { lat: 30.298, lng: 78 });
+  sells(bazaar, asha, 9, now());
+  assert.equal(await alertFor(bina), null);
+});

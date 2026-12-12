@@ -43,6 +43,15 @@ const schema = `
   CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY, business_id TEXT NOT NULL, reported_id TEXT NOT NULL, post_id TEXT NOT NULL, text TEXT, at INTEGER NOT NULL
   ) STRICT;
+  -- Alerts a shop asked for. wants: the kind of post it wants to hear about.
+  CREATE TABLE IF NOT EXISTS alerts (
+    business_id TEXT NOT NULL, wants TEXT NOT NULL CHECK (wants IN ('buy','sell')), milk TEXT CHECK (milk IN ('cow','buffalo')), at INTEGER NOT NULL,
+    PRIMARY KEY (business_id, wants)
+  ) STRICT;
+  -- Posts a shop has already been told about, so none is an alert twice. Its own post here means "time is up" was said.
+  CREATE TABLE IF NOT EXISTS told (
+    business_id TEXT NOT NULL, post_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (business_id, post_id)
+  ) STRICT;
   -- Same table as the khata's, so saveOnce() works here too.
   CREATE TABLE IF NOT EXISTS saves (
     operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -205,6 +214,16 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
         .filter((p) => p.status === 'open' && p.km <= km)
         .sort((a, b) => a.km - b.km || a.expiresAt - b.expiresAt);
     },
+    alerts: (member) => q('SELECT wants, milk FROM alerts WHERE business_id = ? ORDER BY at').all(member.businessId).map((r) => ({ ...r })),
+    setAlert(member, { wants, milk = null }) {
+      q(`INSERT INTO alerts(business_id,wants,milk,at) VALUES (?,?,?,?)
+        ON CONFLICT DO UPDATE SET milk = excluded.milk, at = excluded.at`).run(member.businessId, wants, milk, now());
+    },
+    clearAlerts(member) { q('DELETE FROM alerts WHERE business_id = ?').run(member.businessId); },
+    tell(member, postIds) {
+      for (const id of postIds) q('INSERT INTO told(business_id,post_id,at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(member.businessId, id, now());
+    },
+    untold: (member, posts) => posts.filter((p) => !q('SELECT 1 FROM told WHERE business_id = ? AND post_id = ?').get(member.businessId, p.id)),
     // Checks everything again at the moment of the call: the post may have closed since it was read out.
     call(member, postId) {
       const row = q('SELECT direction FROM posts WHERE id = ?').get(postId);
@@ -233,6 +252,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
     },
     leave(member) {
       for (const post of this.ownPosts(member)) record(member, post, 'close');
+      this.clearAlerts(member);
       q('DELETE FROM places WHERE business_id = ?').run(member.businessId);
       q('DELETE FROM consents WHERE business_id = ?').run(member.businessId);
     },
