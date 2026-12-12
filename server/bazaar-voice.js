@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import { BazaarError, kmBetween } from './bazaar.js';
-import { lastSave } from './actions.js';
+import { CAUTION, lastSave } from './actions.js';
+import { askAi, isDoubtful, needsAi } from './ai-help.js';
+import { todayIST } from './dates.js';
 import { parseFamily } from './family-voice.js';
 import { normalise, parseCommand, transliterate } from './parser.js';
 import { saveOnce } from './save-once.js';
@@ -66,7 +68,7 @@ function placeFrom(value, spoken) {
 
 // Runs before the family and khata voice routes, and passes on everything that is not for the Bazaar.
 // mayTrade is the one place a paid plan will be checked: posting, and seeing a number.
-export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true }) {
+export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null }) {
   const router = express.Router();
   const ownPosts = (member, test = () => true) => store.ownPosts(member).filter(test);
   const contact = (post) => {
@@ -246,7 +248,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   function preview(command, member) {
     const cmd = { ...command, missing: [] };
     if (!OPEN_TO_ALL.has(cmd.intent) && store.suspended(member)) return tell(cmd, 'Aapka Bazaar abhi band hai. Khata chalta rahega.');
-    return steps[cmd.intent](cmd, member);
+    const shown = steps[cmd.intent](cmd, member);
+    return cmd.unsure && shown.ready ? { ...shown, readback: CAUTION + shown.readback } : shown;
   }
   const closing = (cmd, say) => tell({ ...cmd, intent: 'bazaar_info', missing: [], say }, say);
 
@@ -438,10 +441,26 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     next();
   };
 
+  // A new sentence: the Bazaar's, or on to the khata. Only one the rules cannot read goes to the AI.
+  async function begin(req, res, next, text) {
+    const { member } = req;
+    let command = understand(req, text);
+    if (text && !parseFamily(text) && (!command || isDoubtful(text))) {
+      const db = resolveDairy(member.businessId);
+      const customers = db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
+      const today = todayIST();
+      if (command || needsAi(text, parseCommand(text, { customers, today }))) {
+        req.ai = await askAi(text, { rephrase: aiFor(db), customers, openPosts: ownPosts(member), today, now: now() });
+        if (req.ai.book === 'bazaar') command = { ...req.ai.command, operationId: randomUUID() };
+        else if (command) command.unsure = true;
+      }
+    }
+    if (!command) return toKhata(req, text, next);
+    res.json(signed(req, preview(command, member)));
+  }
+
   router.post('/api/parse', (req, res, next) => {
-    const command = understand(req, String(req.body?.text || '').trim().slice(0, 500));
-    if (!command) return next('router');
-    res.json(signed(req, preview(command, req.member)));
+    begin(req, res, next, String(req.body?.text || '').trim().slice(0, 500)).catch(next);
   });
 
   router.post('/api/answer', open, (req, res, next) => {
@@ -449,10 +468,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     const { field, value, spoken } = req.body;
     if (!cmd.missing.includes(field)) return res.json(signed(req, preview(cmd, member)));
     const text = String(spoken ?? value ?? '').trim().slice(0, 500);
-    const startOver = () => {
-      const command = understand(req, text);
-      return command ? res.json(signed(req, preview(command, member))) : toKhata(req, text, next);
-    };
+    const startOver = () => begin(req, res, next, text).catch(next);
     if (spoken != null && isNewInstruction(cmd, field, text, member)) return startOver();
     let shown = null;
     if (field === 'match') shown = aboutMatch(cmd, value, spoken, member);

@@ -104,7 +104,7 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
       const doubtful = isDoubtful(text);
       if (isException(text)) cmd = { ...cmd, intent: 'unknown', missing: [] }; // "Ramesh ko chhod kar sabko": never Ramesh
       else if (doubtful) cmd.unsure = true;
-      const ai = await askAi(text, { rephrase, customers, today: today(), now: Date.now() });
+      const ai = req.ai ?? await askAi(text, { rephrase, customers, today: today(), now: Date.now() }); // the Bazaar may have asked already
       if (ai.book === 'bazaar' && !privateMember) return bazaarNeedsLogin();
       if (ai.book === 'khata' && (doubtful || gaps(ai.command) < gaps(cmd))) cmd = ai.command;
       else if (ai.status === 'question' && rephrase.answer) {
@@ -492,8 +492,15 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
   if (receiptShares) app.get('/api/r/:token', receiptShares.serve);
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
   const applications = new WeakMap();
+  // One helper for each dairy: its own daily limit, shared by its khata and its Bazaar.
+  const helpers = new WeakMap();
+  const aiFor = (db) => {
+    if (rephrase !== undefined) return rephrase;
+    if (!helpers.has(db)) helpers.set(db, createRephraser());
+    return helpers.get(db);
+  };
   const draftProofs = createDraftProofs();
-  if (bazaar) app.use(createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now }));
+  if (bazaar) app.use(createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor }));
   app.use(createFamilyVoice({ identityStore, draftProofs, resolveDairy }));
   app.use((req, res, next) => {
     if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
@@ -502,7 +509,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     if (!dairy) {
       dairy = express();
       if (receiptShares) dairy.use(receiptShares.router({db,member:req.member}));
-      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase}));
+      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase:aiFor(db)}));
       applications.set(db, dairy);
     }
     dairy(req,res,next);

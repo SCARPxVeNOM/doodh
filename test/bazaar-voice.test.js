@@ -11,7 +11,7 @@ const HOUR = 3600_000;
 const start = Date.parse('2026-12-14T04:30:00Z'); // Monday, 10 in the morning in India
 const phones = { asha: '+919876543210', bina: '+919876543211', chetan: '+919876543212', suresh: '+919876543213', dev: '+919876543214', esha: '+919876543215' };
 
-async function setup(t, { joined = true } = {}) {
+async function setup(t, { joined = true, rephrase = null } = {}) {
   const previous = process.env.DEMO_TODAY;
   process.env.DEMO_TODAY = '2026-12-14';
   let time = start;
@@ -22,7 +22,7 @@ async function setup(t, { joined = true } = {}) {
   const identityStore = createIdentityStore(central, { now });
   const bazaar = createBazaarStore(market, { now });
   const app = createPrivateApp({
-    identityStore, bazaar, now, rephrase: null, secureCookies: false, phoneVerifier: {},
+    identityStore, bazaar, now, rephrase, secureCookies: false, phoneVerifier: {},
     resolveDairy(id) { if (!books.has(id)) books.set(id, openDb(':memory:')); return books.get(id); },
   });
   const server = app.listen(0, '127.0.0.1');
@@ -442,4 +442,43 @@ test('leaving withdraws the number even if an old post comes back', async (t) =>
   await asha.fresh('bazaar wali entry wapas lo'); await asha.yes();
   bazaar.setPlace(asha.member, { lat: 30.28, lng: 78 });
   assert.match((await bina.say('doodh dhoondo')).questions[0].question, /nahi mila/);
+});
+
+/* ---- Sentences the rules do not know, with a stand-in for the AI ---- */
+
+const lines = (table, asked = []) => async (text) => { asked.push(text); return table[text] ? { text: table[text] } : { status: 'not-understood' }; };
+
+test('an unusual Bazaar sentence is restated, read back, and saved only after "haan"', async (t) => {
+  const asked = [];
+  const { asha, bazaar } = await setup(t, { rephrase: lines({ '20 litre ka maal nikalna hai shaam 6 baje tak': '20 litre doodh bechna hai shaam 6 baje tak' }, asked) });
+  const card = await asha.say('20 litre ka maal nikalna hai shaam 6 baje tak');
+  assert.equal(card.command.aiText, '20 litre doodh bechna hai shaam 6 baje tak');
+  assert.match(card.readback, /^Bazaar mein: 20 litre doodh bechna hai/);
+  assert.equal(bazaar.ownPosts(asha.member).length, 0);
+  assert.equal((await asha.yes()).ok, true);
+  assert.equal(bazaar.ownPosts(asha.member).length, 1);
+  await asha.fresh('10 litre doodh bechna hai shaam 6 baje tak');
+  assert.equal(asked.length, 1, 'a sentence the rules know costs nothing');
+});
+
+test('the AI is asked once for a sentence, even when it ends up with the khata', async (t) => {
+  const asked = [];
+  const { asha } = await setup(t, { rephrase: lines({}, asked) });
+  const card = await asha.say('aaj mausam accha hai');
+  assert.equal(card.command.intent, 'unknown');
+  assert.equal(card.aiStatus, 'not-understood');
+  assert.equal(asked.length, 1);
+});
+
+test('a new, unusual sentence in the middle of a question also reaches the AI', async (t) => {
+  const { asha } = await setup(t, { rephrase: lines({ 'aaj mere yahan doodh kam pad gaya hai': 'doodh kharidna hai' }) });
+  assert.equal((await asha.say('doodh bechna hai')).questions[0].field, 'ml');
+  const card = await asha.say('aaj mere yahan doodh kam pad gaya hai');
+  assert.equal(card.command.direction, 'buy');
+});
+
+test('a Bazaar sentence with "agar" warns aloud that the condition is not kept', async (t) => {
+  const { asha } = await setup(t);
+  const card = await asha.say('agar baarish ho to 20 litre doodh bechna hai kal subah 8 baje tak');
+  assert.match(card.readback, /^Dhyan dijiye, .*Sirf itna likha jayega: Bazaar mein: 20 litre/);
 });
