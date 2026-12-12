@@ -352,7 +352,7 @@ const findPhrase = (sk, list) => {
   return -1;
 };
 
-function numAt(sk, i) {
+export function numAt(sk, i) {
   const w = sk[i];
   if (w === undefined) return null;
   if (/^\d+(\.\d+)?$/.test(w)) return Number(w);
