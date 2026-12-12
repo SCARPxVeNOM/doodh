@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBusinessDbResolver } from './business-db.js';
+import { createFamilyVoice } from './family-voice.js';
 import { createIdentityStore, dairyName } from './identity.js';
 import { createPhoneVerifier, createTestVerifier } from './phone-verifier.js';
 import { createDraftProofs, createSessionRouter } from './session-http.js';
@@ -481,6 +482,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
   const applications = new WeakMap();
   const draftProofs = createDraftProofs();
+  app.use(createFamilyVoice({ identityStore, draftProofs, resolveDairy }));
   app.use((req, res, next) => {
     if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
     const db = resolveDairy(req.member.businessId);

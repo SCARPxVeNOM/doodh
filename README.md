@@ -77,6 +77,10 @@ TWILIO_VERIFY_SERVICE_SID=
 
 Replace the sample domain and fill in the Twilio Verify credentials in the host's environment file. The service account needs write access to `PRIVATE_DATA_DIR`. Before onboarding real customers, use two test phones to check SMS sign-in, isolated khatas, and receipt sharing and revocation. Set up SQLite-consistent backups of all databases in the private data directory and rehearse a restore. If an existing dairy needs to bring its data, rehearse the offline adoption described in [the Wave 3 implementation plan](docs/wave-3-implementation.md) using a copy first.
 
+To try private mode on one computer without Twilio, set `TEST_SMS_CODE` to any six digits. The server then listens only on localhost.
+
+Family members share one khata. The owner says "Parivaar mein Suresh ko jodo" and gives the phone number; Suresh signs in with that number within 7 days. "Suresh ko app se hatao" ends that access at once, and "sab phone se logout karo" signs a person out everywhere.
+
 ### The live link (Vercel)
 
 https://dairysathi.vercel.app runs this same code: the built UI from Vercel's CDN and the Express

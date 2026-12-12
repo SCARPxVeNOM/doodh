@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
-  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
+  Ban, CalendarOff, CalendarCheck, Check, CircleAlert, Contact, PenLine, Send, Sparkles, Truck, IndianRupee, LogOut, Mic, MilkOff, PackagePlus, ReceiptText, Repeat, Sunrise, Tag, TriangleAlert, Undo2, UserCheck, UserMinus, UserPlus, Users, Wallet, HelpCircle,
 } from 'lucide-react';
 import { addDays, fmtDate, fmtDateList, fmtSpan, qtyLabel, qtyShort, rs, slotLabel } from '../lib/format';
 import type { Command, Intent, Preview, Question } from '../lib/types';
@@ -38,6 +38,9 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   query_customers: { label: 'Grahakon ki list', icon: Users },
   query_list: { label: 'Grahakon mein se', icon: Users },
   ask_ai: { label: 'Sarvam AI ka jawab', icon: Sparkles },
+  family_add: { label: 'Parivaar mein jodna', icon: UserPlus },
+  family_remove: { label: 'App se hatana', icon: UserMinus },
+  family_logout: { label: 'Sab phone se logout', icon: LogOut },
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
 
@@ -51,6 +54,7 @@ const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
 // The confirm button says what will happen. On a cancel card a plain "Cancel" next to it would be ambiguous.
 const SAVE_LABEL: Partial<Record<Intent, string>> = {
   finalize_bill: 'Haan, bill final kariye',
+  family_add: 'Haan, jodiye', family_remove: 'Haan, hataiye', family_logout: 'Haan, logout kariye',
   cancel: 'Haan, cancel kariye', undo_last: 'Haan, wapas lo', stop: 'Haan, doodh band kariye', restart: 'Haan, phir shuru kariye', fix_payment: 'Haan, theek kariye', update_customer: 'Haan, badal dijiye',
 };
 

@@ -138,3 +138,71 @@ test('a first sign-in needs one SMS code, and the sixth code in a day is refused
   advance(60_000);
   assert.equal((await request('/auth/code', null, { phone: firstPhone })).status, 429);
 });
+
+test('family access works by voice: add, share one khata, remove', async (t) => {
+  const { request, ok, login } = await startPrivateService(t);
+  const owner = await login(firstPhone, 'Asha');
+  await ok('/customers', owner, { name: 'Ramu', qty: 1, slot: 'morning', start_date: '2026-01-01', rate: 60 });
+
+  let draft = await ok('/parse', owner, { text: 'Parivaar mein Suresh ko jodo' });
+  assert.equal(draft.questions[0].field, 'phone');
+  assert.equal((await request('/commit', owner, { command: draft.command })).status, 400);
+  draft = await ok('/answer', owner, { command: draft.command, field: 'phone', spoken: 'pata nahi' });
+  assert.equal(draft.unresolved, 'pata nahi');
+  draft = await ok('/answer', owner, { command: draft.command, field: 'phone', spoken: secondPhone.slice(3) });
+  assert.match(draft.readback, /Suresh.*9 8 7 6 5 4 3 2 1 1/);
+  await ok('/commit', owner, { command: draft.command });
+  await ok('/commit', owner, { command: draft.command });
+
+  const son = await login(secondPhone);
+  const payment = await ok('/parse', son, { text: 'Ramu ne 500 rupaye cash diye' });
+  await ok('/commit', son, { command: payment.command });
+  assert.deepEqual(await ok('/customers/1', owner), await ok('/customers/1', son));
+  const activity = await ok('/activity', owner);
+  assert.deepEqual(activity.filter((a) => a.action === 'family_add').length, 1);
+  assert.equal(activity[0].actor, 'Suresh');
+
+  const refused = await ok('/parse', son, { text: 'Asha ko app se hatao' });
+  assert.equal(refused.ready, false);
+  assert.match(refused.readback, /maalik/);
+  assert.equal((await ok('/parse', owner, { text: 'Asha ko app se hatao' })).ready, false);
+
+  const removal = await ok('/parse', owner, { text: 'Suresh ko app se hatao' });
+  assert.equal(removal.ready, true);
+  await ok('/commit', owner, { command: removal.command });
+  assert.equal((await request('/customers', son)).status, 401);
+  assert.equal((await ok('/customers/1', owner)).payments.length, 1);
+  // "Aakhri entry wapas lo" must still find milk and money, not a family change.
+  assert.notEqual((await ok('/parse', owner, { text: 'abhi wala wapas lo' })).command.intent, 'family_remove');
+});
+
+test('signing out of every phone by voice ends this session too', async (t) => {
+  const { request, ok, login, advance } = await startPrivateService(t);
+  const phone = await login(firstPhone, 'Asha');
+  advance(60_000);
+  const tablet = await login(firstPhone);
+  const draft = await ok('/parse', phone, { text: 'sab phone se logout karo' });
+  await ok('/commit', phone, { command: draft.command });
+  assert.equal((await request('/customers', phone)).status, 401);
+  assert.equal((await request('/customers', tablet)).status, 401);
+});
+
+test('with two people of the same name, removal asks which one', async (t) => {
+  const { ok, login } = await startPrivateService(t);
+  const owner = await login(firstPhone, 'Asha');
+  for (const number of ['9876543212', '9876543213']) {
+    const { command } = await ok('/parse', owner, { text: 'Parivaar mein Suresh ko jodo number ' + number });
+    await ok('/commit', owner, { command });
+  }
+  const asked = await ok('/parse', owner, { text: 'Suresh ko app se hatao' });
+  assert.equal(asked.ready, false);
+  assert.deepEqual(asked.questions[0].options.map((o) => o.label.slice(-4)).sort(), ['3212', '3213']);
+  const chosen = await ok('/answer', owner, { command: asked.command, field: 'person', spoken: '3213' });
+  assert.equal(chosen.ready, true);
+  await ok('/commit', owner, { command: chosen.command });
+  const left = await ok('/parse', owner, { text: 'Suresh ko app se hatao' });
+  assert.equal(left.ready, true);
+  const stranger = await ok('/parse', owner, { text: 'Mohan ko app se hatao' });
+  assert.equal(stranger.ready, false);
+  assert.match(stranger.readback, /Mohan ka doodh band karo/);
+});

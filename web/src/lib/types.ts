@@ -4,7 +4,8 @@ export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
   | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
-  | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill';
+  | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill'
+  | 'family_add' | 'family_remove' | 'family_logout';
 
 export interface Command {
   text?: string;
