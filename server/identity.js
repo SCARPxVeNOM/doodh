@@ -177,6 +177,14 @@ export function createIdentityStore(db, { now = Date.now, sessionTtlMs = 7 * DAY
         return true;
       });
     },
+    // What other Bazaar members may see of a business.
+    business(id) {
+      const row = db.prepare('SELECT locality, shop_name AS shopName FROM businesses WHERE id = ?').get(id);
+      return row ? { name: dairyName(row), locality: row.locality } : null;
+    },
+    // The number of the person who posted, while they are still in that business.
+    phoneOf: (accountId, businessId) => db.prepare(`SELECT a.verified_phone AS phone FROM accounts a
+      JOIN memberships m ON m.account_id = a.id WHERE a.id = ? AND m.business_id = ?`).get(accountId, businessId)?.phone ?? null,
     // The SMS service said it did not send this one.
     releaseCode(phone) {
       db.prepare('DELETE FROM sms_codes WHERE rowid = (SELECT max(rowid) FROM sms_codes WHERE phone = ?)').run(phone);

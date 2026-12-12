@@ -1,0 +1,12 @@
+[
+  { "name": "Clock Tower", "lat": 30.325, "lng": 78.042 },
+  { "name": "Rajpur Road", "lat": 30.345, "lng": 78.06 },
+  { "name": "Sahastradhara Road", "lat": 30.345, "lng": 78.085 },
+  { "name": "Raipur", "lat": 30.31, "lng": 78.095 },
+  { "name": "Ballupur", "lat": 30.335, "lng": 78.012 },
+  { "name": "Prem Nagar", "lat": 30.334, "lng": 77.959 },
+  { "name": "ISBT", "lat": 30.288, "lng": 77.998 },
+  { "name": "Clement Town", "lat": 30.269, "lng": 78.009 },
+  { "name": "Doiwala", "lat": 30.176, "lng": 78.124 },
+  { "name": "Vikasnagar", "lat": 30.468, "lng": 77.774 }
+]

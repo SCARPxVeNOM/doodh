@@ -5,6 +5,9 @@ import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBusinessDbResolver } from './business-db.js';
 import { createFamilyVoice } from './family-voice.js';
+import { createBazaarStore } from './bazaar.js';
+import { createBazaarVoice } from './bazaar-voice.js';
+import { parseBazaar } from './voice-router.js';
 import { createIdentityStore, dairyName } from './identity.js';
 import { createPhoneVerifier, createTestVerifier } from './phone-verifier.js';
 import { createDraftProofs, createSessionRouter } from './session-http.js';
@@ -87,6 +90,10 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     const text = String(req.body.text || '').trim().slice(0, 500);
     if (!text) return res.status(400).json({ error: 'Kuch boliye.' });
     const customers = customersLite();
+    if (!privateMember && parseBazaar(text, { customers, now: Date.now() })) {
+      return res.json({ command: { text, intent: 'bazaar_info', missing: [], customer: null }, readback: 'Bazaar ke liye login kijiye.',
+        questions: [], ready: false, readOnly: true, warnings: [], conflicts: [] });
+    }
     let cmd = parseCommand(text, { customers, today: today() });
     // Not understood by the rules, or they could not tell which customer it is about: ask Sarvam AI
     // (if a key is set) to restate it in plain Hinglish, then read that with the same rules. Sarvam's
@@ -475,7 +482,7 @@ function transliterateName(field, spoken, resolve) {
 
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
-export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, secureCookies = true, rephrase, now }) {
+export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, secureCookies = true, rephrase, now }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit:'100kb'}));
@@ -484,6 +491,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
   const applications = new WeakMap();
   const draftProofs = createDraftProofs();
+  if (bazaar) app.use(createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now }));
   app.use(createFamilyVoice({ identityStore, draftProofs, resolveDairy }));
   app.use((req, res, next) => {
     if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
@@ -508,15 +516,16 @@ async function startPrivateServer() {
   mkdirSync(root, {recursive:true});
   const central = new DatabaseSync(path.join(root,'identity.sqlite'));
   const resolver = createBusinessDbResolver(path.join(root,'businesses'));
+  const market = new DatabaseSync(path.join(root,'bazaar.sqlite'));
   const {createReceiptShares} = await import('./receipt-shares.js');
   const app = createPrivateApp({
     identityStore:createIdentityStore(central), resolveDairy:id => resolver.resolve(id),
-    phoneVerifier, receiptShares:createReceiptShares(central), secureCookies: !testCode,
+    phoneVerifier, receiptShares:createReceiptShares(central), bazaar:createBazaarStore(market), secureCookies: !testCode,
   });
   const server = app.listen(PORT, testCode ? '127.0.0.1' : '0.0.0.0', () => {
     console.log('Private dairy service listening on port ' + PORT + (testCode ? ' (test SMS code, this computer only)' : ''));
   });
-  const shutdown = () => server.close(() => { resolver.close(); central.close(); });
+  const shutdown = () => server.close(() => { resolver.close(); market.close(); central.close(); });
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
 }
