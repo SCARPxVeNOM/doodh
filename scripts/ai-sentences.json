@@ -40,5 +40,16 @@
   { "say": "jab tak main na bolun tab tak Amit ko mat dena", "want": null },
   { "say": "Ramesh 500 kal dega", "want": null },
   { "say": "aaj mausam accha hai", "want": null },
-  { "say": "cricket ka score kya hai", "want": null }
+  { "say": "cricket ka score kya hai", "want": null },
+
+  { "say": "Kavita didi ek hafta maayke ja rahi hain kal se", "want": { "intent": "skip", "customer": "Kavita Rawat" } },
+  { "say": "Suresh ka ab tak kitna chadha hua hai", "want": { "intent": "bill", "customer": "Suresh Negi" } },
+  { "say": "agle mahine se Pooja ji ko 64 ke hisaab se lagana", "want": { "intent": "rate", "customer": "Pooja Verma", "rate": 64 } },
+  { "say": "Amit ko parso do litre zyada chahiye", "want": { "intent": "extra", "customer": "Amit Sharma", "qty": 2 } },
+  { "say": "aaj 25 litre doodh phaltu pad gaya, kisi ko dena hai", "want": { "intent": "bazaar_post", "direction": "sell", "ml": 25000 } },
+  { "say": "chai ki dukaan ke liye 8 litre aur chahiye", "want": { "intent": "bazaar_post", "direction": "buy", "ml": 8000 } },
+  { "say": "koi hai jo mera bacha doodh le le", "want": { "intent": "bazaar_find", "direction": "buy" } },
+  { "say": "Kavita ko shayad kal doodh na lage", "want": null },
+  { "say": "Amit ya Suresh mein se kisi ne 300 diye", "want": null },
+  { "say": "unka doodh kal se band", "want": null }
 ]

@@ -257,7 +257,7 @@ Bazaar, and the rules read that line. It never saves or calculates anything:
   the short summary of records described below. Gemini is told not to store requests (`store: false`). On a free
   Gemini key Google may still use the text to improve its products, so use a paid key for real customers.
 
-`npm run ai:compare` runs the 40 unusual sentences in `scripts/ai-sentences.json` through each AI whose key is set
+`npm run ai:compare` runs the 50 unusual sentences in `scripts/ai-sentences.json` through each AI whose key is set
 and counts right, asked again and wrong. Invented customers only: never add real names there.
 
 The notes below are from testing with Sarvam AI, before Gemini was added.

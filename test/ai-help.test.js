@@ -5,7 +5,7 @@ import { createApp } from '../server/index.js';
 import { openDb } from '../server/db.js';
 import { seedDemo } from '../server/seed.js';
 import { askAi, isDoubtful, isException, needsAi } from '../server/ai-help.js';
-import { BAZAAR_FORMS } from '../server/ai.js';
+import { BAZAAR_FORMS, FORMS } from '../server/ai.js';
 import { parseCommand } from '../server/parser.js';
 import { parseBazaar } from '../server/voice-router.js';
 
@@ -131,4 +131,15 @@ test('a doubtful sentence is read from the AI’s line, and still saved only onc
 test('the open demo sends a Bazaar line to the login, not to the khata', async (t) => {
   const post = await dairy(t, says('20 litre doodh bechna hai shaam tak'));
   assert.equal((await post('/api/parse', { text: '20 litre ka maal nikalna hai shaam tak' })).readback, 'Bazaar ke liye login kijiye.');
+});
+
+test('the AI is shown a plain line for what it got wrong with the real Gemini', () => {
+  const customers = [{ id: 1, name: 'Ramesh' }];
+  const khata = (intent) => FORMS.filter((f) => f[1] === intent).flatMap((f) => f[2]).map((e) => parseCommand(e.replaceAll('<Naam>', 'Ramesh'), { customers, today: '2026-12-14' }));
+  assert.ok(khata('skip').some((c) => /hafte bhar/.test(c.text) && c.dates.length === 7), 'a week, without turning it into a 7 nobody said');
+  assert.ok(khata('rate').some((c) => /agle mahine se/.test(c.text) && c.effective_from === '2027-01-01'));
+  const bazaar = BAZAAR_FORMS.flatMap(([label, , examples]) => examples.map((e) => ({ label, ...parseBazaar(e, { customers, now: Date.parse('2026-12-14T04:30:00Z') }) })));
+  const finds = bazaar.filter((c) => c.intent === 'bazaar_find');
+  assert.equal(new Set(finds.map((c) => c.label)).size, 2, 'looking for milk and looking for a buyer are separate forms');
+  for (const direction of ['sell', 'buy']) assert.ok(bazaar.some((c) => c.intent === 'bazaar_post' && c.direction === direction && !c.expiresAt), `${direction}: a form with no time in it to copy`);
 });

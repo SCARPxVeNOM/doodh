@@ -28,7 +28,7 @@ const PROVIDERS = {
 // <Naam> filled in (test/ai-forms.test.js checks this), so whatever the AI picks, the rules can read it.
 export const FORMS = [
   // Delivery: add, change and take back
-  ['Stop milk', 'skip', ['<Naam> ko kal doodh mat dena', '<Naam> ko 13 se 15 tak doodh mat dena', '<Naam> ko agle 3 din doodh mat dena']],
+  ['Stop milk', 'skip', ['<Naam> ko kal doodh mat dena', '<Naam> ko 13 se 15 tak doodh mat dena', '<Naam> ko agle 3 din doodh mat dena', '<Naam> ko kal se hafte bhar doodh mat dena']],
   ['Take a stop back', 'resume', ['<Naam> ka kal wala skip hata do']],
   ['Extra milk', 'extra', ['<Naam> ko kal 1 litre extra dena']],
   ['Only that day', 'temp_qty', ['<Naam> ko kal 3 litre dena']],
@@ -40,7 +40,7 @@ export const FORMS = [
   // Money
   ['Payment received', 'payment', ['<Naam> ne 500 cash diye', '<Naam> ne 500 UPI kiye', '<Naam> ne 500 diye 3 tareekh ko']],
   ['Paid everything due', 'payment', ['<Naam> ka poora hisaab clear ho gaya']],
-  ['Rate change', 'rate', ['<Naam> ka rate 60 karna 1 December se']],
+  ['Rate change', 'rate', ['<Naam> ka rate 60 karna 1 December se', '<Naam> ka rate 60 karna agle mahine se']],
   ['Correct a payment', 'fix_payment', ['<Naam> ka 400 wala payment 450 tha', '<Naam> ka payment UPI nahi cash tha']],
   // Cancel or take back something already saved
   ['Cancel a payment', 'cancel', ['<Naam> ka 700 wala payment cancel karo']],
@@ -68,9 +68,10 @@ export const FORMS = [
 
 // The Bazaar: this dairy or shop trading milk with other shops. Each example must be read by parseBazaar.
 export const BAZAAR_FORMS = [
-  ['Shop has milk to sell', 'bazaar_post', ['20 litre doodh bechna hai kal subah 8 baje tak', '10 litre gaay ka doodh bechna hai 60 rupaye litre']],
-  ['Shop wants to buy milk', 'bazaar_post', ['10 litre doodh kharidna hai aaj shaam tak']],
-  ['Who is selling / buying', 'bazaar_find', ['Doodh kaun bech raha hai?', 'Doodh kaun kharidega?']],
+  ['Shop has milk to sell', 'bazaar_post', ['20 litre doodh bechna hai', '20 litre doodh bechna hai kal subah 8 baje tak', '10 litre gaay ka doodh bechna hai 60 rupaye litre']],
+  ['Shop wants to buy milk', 'bazaar_post', ['10 litre doodh kharidna hai', '10 litre doodh kharidna hai aaj shaam tak']],
+  ['I need milk: who has it', 'bazaar_find', ['Doodh kaun bech raha hai?']],
+  ['I have milk: who takes it', 'bazaar_find', ['Doodh kaun kharidega?']],
   ['Shop sold / bought some', 'bazaar_pickup', ['Bazaar mein 10 litre doodh bik gaya', 'Bazaar se 10 litre doodh kharid liya']],
   ['Left in the post', 'bazaar_balance', ['Bazaar mein kitna doodh bacha hai?']],
   ['Hide, show, close a post', 'bazaar_hold', ['Post rok do', 'Post phir se chalu karo', 'Post band kar do']],
@@ -91,7 +92,9 @@ ${PATTERNS}
 Rules:
 - Copy every number exactly as it was said: keep digits as digits and Hindi/English number words (aadha, dedh, do, teen, paanch sau, hazaar) as words. A number word in another language becomes digits. Never add, change, double or calculate a number.
 - Keep time words, written in Hindi: aaj, kal, parso, somvar, "agle 3 din", "13 tareekh", "1 December se", "agle mahine se" (day after tomorrow in any language is "parso").
-- If something (name, date, amount) was not said, leave it out. The app will ask.
+- "hafta / hafte bhar" (a week) stays in words, never 7. "agle mahine se" stays as it is, never a date.
+- If something (name, date, time, amount) was not said, leave it out. The app will ask. Take only the wording from the examples, never their dates, times or numbers.
+- What one customer owes or has run up, in any words, is "<Naam> ka bill dikhao".
 - "chhod do / chhodna / roko / band / cancel / mat bhejna / zarurat nahi" about milk for some days means STOP milk, never "skip hata do".
 - A customer who no longer wants milk at all (moved away, stopped for good, "ab nahi lenge") is "<Naam> ne doodh lena band kar diya". One who was removed and wants milk again is "<Naam> ko wapas jodo".
 - Taking back or deleting an entry already made (galti, galat, hata do, mita do, cancel) uses the Cancel forms, with the amount or date they said; their own last entry is "abhi wala wapas lo".
