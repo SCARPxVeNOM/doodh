@@ -56,3 +56,90 @@ test('incomplete registrations leave no identity or session records', (t) => {
     assert.equal(db.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0);
   }
 });
+
+const DAY = 86400_000;
+
+test('a verified new phone registers with a ticket that works once and only for ten minutes', (t) => {
+  const { db, store, setTime } = setup(t);
+  const first = store.signInVerifiedPhone(phone);
+  assert.equal(first.status, 'new');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM tickets WHERE token_hash=?').get(first.ticket).n, 0);
+  // A missing name must not use the ticket up.
+  assert.throws(() => store.register(first.ticket, { locality: 'Mothrowala' }), { code: 'INVALID_INPUT' });
+  const session = store.register(first.ticket, profile);
+  assert.equal(session.member.role, 'owner');
+  assert.throws(() => store.register(first.ticket, profile), { code: 'TICKET_EXPIRED' });
+  assert.equal(store.signInVerifiedPhone(phone).status, 'signed_in');
+  const late = store.signInVerifiedPhone('+919876543211');
+  setTime(1000 + 10 * 60_000);
+  assert.throws(() => store.register(late.ticket, profile), { code: 'TICKET_EXPIRED' });
+  assert.throws(() => store.register(undefined, profile), { code: 'TICKET_EXPIRED' });
+});
+
+test('a phone gets five SMS codes in a day, counted across restarts', (t) => {
+  const { db, store, setTime } = setup(t);
+  for (let i = 0; i < 5; i++) assert.equal(store.reserveCode(phone), true);
+  const restarted = createIdentityStore(db, { now: () => 1000 });
+  assert.equal(restarted.reserveCode(phone), false);
+  assert.equal(restarted.reserveCode('+919876543211'), true);
+  setTime(1000 + DAY);
+  assert.equal(store.reserveCode(phone), true);
+});
+
+test('an invited person joins the same dairy, and removal ends every session at once', (t) => {
+  const { store } = setup(t);
+  const owner = store.signInVerifiedOwner(phone, profile).member;
+  const sonPhone = '+919876543211';
+  store.invite(owner, { phone: sonPhone, name: 'Suresh' });
+  const offer = store.signInVerifiedPhone(sonPhone);
+  assert.deepEqual([offer.status, offer.dairy, offer.name], ['invited', 'Mothrowala Dairy', 'Suresh']);
+  const son = store.joinInvitedDairy(offer.ticket);
+  const tablet = store.signInVerifiedPhone(sonPhone);
+  assert.equal(son.member.businessId, owner.businessId);
+  assert.equal(son.member.role, 'operator');
+  assert.throws(() => store.invite(son.member, { phone: '+919876543212', name: 'Koi' }), { code: 'OWNER_ONLY' });
+  assert.throws(() => store.removePerson(son.member, owner.accountId), { code: 'OWNER_ONLY' });
+  assert.throws(() => store.removePerson(owner, owner.accountId), { code: 'OWNER_STAYS' });
+  store.removePerson(owner, son.member.accountId);
+  assert.equal(store.resolveSession(son.token), null);
+  assert.equal(store.resolveSession(tablet.token), null);
+  // The same number can later open its own khata.
+  const own = store.register(store.signInVerifiedPhone(sonPhone).ticket, { name: 'Suresh', locality: 'Clement Town' });
+  assert.notEqual(own.member.businessId, owner.businessId);
+});
+
+test('an invitation can be declined, withdrawn or run out, and never crosses dairies', (t) => {
+  const { store, setTime } = setup(t);
+  const a = store.signInVerifiedOwner(phone, profile).member;
+  const b = store.signInVerifiedOwner('+919876543211', { name: 'Bina', locality: 'Raipur' }).member;
+  const guest = '+919876543212';
+  assert.throws(() => store.invite(a, { phone: '+919876543211', name: 'Bina' }), { code: 'PHONE_TAKEN' });
+  store.removePerson(a, b.accountId);
+  assert.equal(store.family(b).length, 1);
+  store.invite(a, { phone: guest, name: 'Suresh' });
+  assert.deepEqual(store.family(a).map((p) => [p.name, p.role, p.pending]), [['Asha', 'owner', 0], ['Suresh', 'operator', 1]]);
+  store.removePerson(b, guest);
+  assert.equal(store.family(a).length, 2);
+  const offer = store.signInVerifiedPhone(guest);
+  store.removePerson(a, guest);
+  assert.throws(() => store.joinInvitedDairy(offer.ticket), { code: 'INVITE_EXPIRED' });
+  store.invite(a, { phone: guest, name: 'Suresh' });
+  setTime(1000 + 7 * DAY);
+  assert.equal(store.signInVerifiedPhone(guest).status, 'new');
+  setTime(1000);
+  store.invite(a, { phone: guest, name: 'Suresh' });
+  const declined = store.register(store.signInVerifiedPhone(guest).ticket, { name: 'Suresh', locality: 'Raipur' });
+  assert.equal(declined.member.role, 'owner');
+  assert.equal(store.family(a).length, 1);
+});
+
+test('signing out everywhere ends only that person\'s sessions', (t) => {
+  const { store } = setup(t);
+  const one = store.signInVerifiedOwner(phone, profile);
+  const two = store.signInVerifiedOwner(phone);
+  const other = store.signInVerifiedOwner('+919876543211', profile);
+  store.signOutEverywhere(one.member);
+  assert.equal(store.resolveSession(one.token), null);
+  assert.equal(store.resolveSession(two.token), null);
+  assert.ok(store.resolveSession(other.token));
+});
