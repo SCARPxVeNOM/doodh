@@ -108,6 +108,13 @@ CREATE TABLE IF NOT EXISTS tasks (
   ms INTEGER NOT NULL DEFAULT 0,
   undone INTEGER NOT NULL DEFAULT 0
 );
+-- The result of each voice save, so a save sent again after a lost reply counts once.
+CREATE TABLE IF NOT EXISTS saves (
+  operation_id TEXT PRIMARY KEY,
+  digest TEXT NOT NULL,
+  result TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
 CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
 
@@ -146,8 +153,9 @@ function migrate(db) {
   if (!cols('audit').has('undone')) db.exec('ALTER TABLE audit ADD COLUMN undone INTEGER NOT NULL DEFAULT 0');
 }
 
-// Wrap several writes so they land together or not at all.
+// Wrap several writes so they land together or not at all. Inside another tx, the outer one decides.
 export function tx(db, fn) {
+  if (db.isTransaction) return fn();
   db.exec('BEGIN');
   try {
     const out = fn();
@@ -168,5 +176,5 @@ export function audit(db, actor, action, customerId, detail) {
 }
 
 export function resetDb(db) {
-  db.exec("DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
+  db.exec("DELETE FROM saves; DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
 }

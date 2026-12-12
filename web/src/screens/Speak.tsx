@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { KeyRound, Keyboard, Languages, MicOff, Mic, Square, SendHorizontal, Sparkles } from 'lucide-react';
 import type { Shared } from '../App';
-import { api } from '../lib/api';
+import { api, NoAnswer } from '../lib/api';
 import { fmtDate, storage, weekday } from '../lib/format';
 import { canListen, speak, stopSpeaking, useVoice, yesNo } from '../lib/speech';
 import type { CommitResult, Preview } from '../lib/types';
@@ -135,6 +135,22 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
     else send(text); // something new entirely: treat it as a fresh instruction
   }
 
+  // The save may have landed. Sending the same draft again is safe: the server counts it once.
+  function offerResend() {
+    voice.setState('idle');
+    const ask = 'Server ka jawab nahi mila. Dobara bhejein?';
+    notify(ask, 'error');
+    speak(ask, () => {
+      if (!handsFree.current || !canListen) return;
+      voice.listen(heard((t) => {
+        const v = yesNo(t);
+        if (v === 'yes') save(false);
+        else if (v === 'no') { clear(); speak('Theek hai. Khata dekh lijiye, ho sakta hai save ho gaya ho.'); }
+        else offerResend();
+      }));
+    });
+  }
+
   async function save(force: boolean) {
     const p = previewRef.current;
     if (!p) return;
@@ -160,7 +176,8 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
         speak(message);
       }
     } catch (e) {
-      const message = e instanceof TypeError ? 'Server ka jawab nahi mila. Dobara save karne se pehle khata dekhiye.' : (e as Error).message;
+      if (e instanceof NoAnswer) { offerResend(); return; }
+      const message = (e as Error).message;
       voice.setState('idle');
       notify(message, 'error');
       speak(message);

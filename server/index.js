@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBusinessDbResolver } from './business-db.js';
@@ -17,6 +18,7 @@ import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName 
 import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
 import { finalizeBill } from './final-bill.js';
+import { saveOnce } from './save-once.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -101,6 +103,7 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
         else if (cmd.intent === 'unknown') aiStatus = a.status || 'not-understood';
       } else if (cmd.intent === 'unknown') aiStatus = r.status === 'question' ? 'not-understood' : r.status || 'not-understood';
     }
+    cmd.operationId = randomUUID(); // kept through every question, so this draft can be saved only once
     const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }), req);
     res.json(aiStatus ? { ...out, aiStatus } : out);
   }));
@@ -122,7 +125,9 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
 
   app.post('/api/commit', wrap((req, res) => {
     const { command, force } = req.body;
-    const out = commit(db, command, actor(req), { force: !!force, today: today() });
+    const save = () => commit(db, command, actor(req), { force: !!force, today: today() });
+    // Finalizing has its own retry rule: it reads the bill again and refuses one that changed.
+    const out = command?.intent === 'finalize_bill' ? save() : saveOnce(db, command, save);
     if (out.stale && command.intent === 'finalize_bill') {
       const next = preview(db, command, customersLite(), today(), { actor: actor(req) });
       if (draftProofs) next.command = draftProofs.sign(next.command, req.sessionToken);
