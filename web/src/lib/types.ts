@@ -53,9 +53,9 @@ export interface Command {
   /** The customer list: only stopped ones, and whether to read the names out. */
   filter?: 'stopped' | null;
   names?: boolean;
-  /** A question no form covers, answered by Sarvam AI from the records. */
+  /** A question no form covers, answered by the AI from the records. */
   answer?: string;
-  /** Set when the rules missed the sentence and Sarvam AI restated it in Hinglish the rules understood. */
+  /** Set when the rules missed the sentence and the AI restated it in Hinglish the rules understood. */
   aiText?: string;
 }
 
@@ -128,7 +128,7 @@ export interface Preview {
   sales?: SalesReport;
   /** query_list: the customers a question picked out, with the figure it was about. */
   found?: { id: number; name: string; value: string }[];
-  /** Only when the intent is still unknown: why the Sarvam AI backup did not help. */
+  /** Only when the intent is still unknown: why the AI backup did not help. */
   aiStatus?: 'off' | 'unavailable' | 'not-understood';
 }
 
@@ -197,7 +197,7 @@ export interface Summary {
   customers: { total: number; active: number };
 }
 
-export interface AiInfo { enabled: boolean; provider: string; model: string | null }
+export interface AiInfo { enabled: boolean; provider: string | null; model: string | null }
 export interface Meta { today: string; version: number; business: string; demoTools: boolean; ai?: AiInfo }
 
 export interface TaskRow {

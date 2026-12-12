@@ -17,7 +17,8 @@ services:
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
       TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
-      # Optional: Sarvam AI backup for sentences the rules don't understand. Empty = rules only.
+      # Optional: one AI backup for sentences the rules don't understand. Gemini wins if both are set. Empty = rules only.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-200}
     volumes:

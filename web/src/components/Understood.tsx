@@ -37,7 +37,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   query_customer: { label: 'Grahak ki jaankari', icon: Contact },
   query_customers: { label: 'Grahakon ki list', icon: Users },
   query_list: { label: 'Grahakon mein se', icon: Users },
-  ask_ai: { label: 'Sarvam AI ka jawab', icon: Sparkles },
+  ask_ai: { label: 'AI ka jawab', icon: Sparkles },
   family_add: { label: 'Parivaar mein jodna', icon: UserPlus },
   family_remove: { label: 'App se hatana', icon: UserMinus },
   family_logout: { label: 'Sab phone se logout', icon: LogOut },
@@ -58,11 +58,11 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   unknown: { label: 'Samajh nahi aaya', icon: HelpCircle },
 };
 
-// Why the Sarvam AI backup could not help with a sentence the rules missed.
+// Why the AI backup could not help with a sentence the rules missed.
 const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
-  off: 'Sarvam AI key set nahi hai, isliye sirf rules se samjhne ki koshish ki. Behtar nateejon ke liye Sarvam AI API key daaliye.',
-  unavailable: 'Sarvam AI abhi nahi mila. Dobara boliye ya likhiye.',
-  'not-understood': 'Sarvam AI bhi nahi samajh paaya. Dusre shabdon mein boliye.',
+  off: 'AI chalu nahi hai, isliye sirf apne rules se samjhne ki koshish ki. Dusre shabdon mein boliye.',
+  unavailable: 'AI abhi nahi mila. Dobara boliye ya likhiye.',
+  'not-understood': 'AI bhi nahi samajh paaya. Dusre shabdon mein boliye.',
 };
 
 // The confirm button says what will happen. On a cancel card a plain "Cancel" next to it would be ambiguous.
@@ -136,7 +136,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
       <div className="sheet-kind"><Icon />{label}</div>
       <p className="readback">{p.readback}</p>
       {c.text && <p className="heard">Aapne kaha: “{c.text}”</p>}
-      {c.aiText && <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Sarvam AI ne aise samjha: “{c.aiText}”. Read-back dhyan se suniye.</span></p>}
+      {c.aiText && <p className="heard-ai"><Sparkles aria-hidden="true" /><span>AI ne aise samjha: “{c.aiText}”. Read-back dhyan se suniye.</span></p>}
 
       {list.length > 0 && (
         <dl className="facts">
@@ -231,7 +231,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
         </ul>
       )}
       {c.intent === 'ask_ai' && (
-        <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Yeh jawab Sarvam AI ne aapke record se banaya hai, aur galat bhi ho sakta hai. Paise ki baat ho to Grahak page par dekh lijiye.</span></p>
+        <p className="heard-ai"><Sparkles aria-hidden="true" /><span>Yeh jawab AI ne aapke record se banaya hai, aur galat bhi ho sakta hai. Paise ki baat ho to Grahak page par dekh lijiye.</span></p>
       )}
 
       {c.heardName && !c.customer && (

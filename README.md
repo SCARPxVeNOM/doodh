@@ -238,12 +238,28 @@ See `.env.example`.
 | `SEED_DEMO` | Load demo customers on first start (default `false`) |
 | `DEMO_TOOLS` | Expose demo-data and user-testing reset controls. Off by default on persistent installs. The disposable Vercel demo enables these by default. |
 | `DEMO_TODAY` | Pin "today" (YYYY-MM-DD) for a repeatable demo |
-| `SARVAM_API_KEY` | Turns on the Sarvam AI backup (below). Empty: rules only, and the app shows "Sarvam AI key set nahi hai" |
-| `AI_DAILY_LIMIT` | Most Sarvam calls per day (default 200), so a public link cannot use up the credits |
+| `GEMINI_API_KEY` | Turns on the AI backup (below) with Google Gemini. Use a paid key for real customers |
+| `SARVAM_API_KEY` | The same backup with Sarvam AI, used only when no Gemini key is set. Both empty: rules only |
+| `AI_DAILY_LIMIT` | Most AI calls per day for one dairy (default 200) |
 
 `npm run sarvam:check` makes one test call with the key in `.env` (the key is never printed).
 
-### Sarvam AI backup (optional)
+### AI backup (optional)
+
+The rules read every sentence first. The AI is asked only when they do not understand it, cannot tell whose it
+is, or meet a word they would skip ("agar", "lekin", "shayad"). It restates the sentence, for the khata or the
+Bazaar, and the rules read that line. It never saves or calculates anything:
+- A number or a grahak's name the person did not say is refused. A named grahak is never sent to the Bazaar.
+- A sentence only partly understood says so aloud: "Dhyan dijiye, poori baat samajh nahi aayi. Sirf itna likha jayega: …"
+- The AI is sent the sentence (with any phone number in it) and the dairy's customer names. An open question also sends
+  the short summary of records described below. Gemini is told not to store requests (`store: false`). On a free
+  Gemini key Google may still use the text to improve its products, so use a paid key for real customers.
+
+`npm run ai:compare` runs the 40 unusual sentences in `scripts/ai-sentences.json` through each AI whose key is set
+and counts right, asked again and wrong. Invented customers only: never add real names there.
+
+The notes below are from testing with Sarvam AI, before Gemini was added.
+
 
 The rules come first and handle most sentences on their own, for free. Only a sentence they do
 not understand, or one where they cannot tell which customer it is about, goes to Sarvam AI

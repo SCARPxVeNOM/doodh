@@ -26,7 +26,7 @@ const SAY_LIKE = [
 const WAVE = Array.from({ length: 9 }, (_, i) => <i key={i} />);
 
 // Speech recognition languages. Hindi and English are read by the app's own rules;
-// the others reach it through the optional Sarvam AI backup, so they need its key.
+// the others reach it through the optional AI backup, so they need its key.
 const LANGS: { code: string; label: string; needsAi?: boolean }[] = [
   { code: 'hi-IN', label: 'हिंदी' },
   { code: 'en-IN', label: 'Hinglish / English' },
@@ -44,7 +44,7 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
   const aiOn = Boolean(meta.ai?.enabled);
   const [lang, setLang] = useState(() => {
     const saved = storage.get('lang') || 'hi-IN';
-    // A language that needs Sarvam AI falls back to Hindi when the key is not set.
+    // A language that needs the AI falls back to Hindi when the key is not set.
     return LANGS.some((l) => l.code === saved && (!l.needsAi || aiOn)) ? saved : 'hi-IN';
   });
   const voice = useVoice(lang);
@@ -297,19 +297,19 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
           </form>
         )}
 
-        {/* Whether the optional Sarvam AI backup is on. Without its key the rules alone understand Hindi and Hinglish. */}
+        {/* Whether the optional AI backup is on. Without its key the rules alone understand Hindi and Hinglish. */}
         {meta.ai && (
           meta.ai.enabled ? (
             <p className="ai-status on" role="status">
               <Sparkles aria-hidden="true" />
-              <span><strong>Sarvam AI chalu.</strong> Alag tarah se kahi baat, doosri Indian bhashayein aur hisaab ke sawaal bhi samajh leta hai.</span>
+              <span><strong>AI madad chalu ({meta.ai.provider}).</strong> Alag tarah se kahi baat, doosri Indian bhashayein aur hisaab ke sawaal bhi samajh leta hai.</span>
             </p>
           ) : (
             <div className="ai-status off" role="status">
               <KeyRound aria-hidden="true" />
               <div>
-                <p><strong>Behtar nateejon ke liye Sarvam AI API key chahiye.</strong> Abhi sirf Hindi aur Hinglish, apne rules se.</p>
-                <p className="ai-how">For better results, add a Sarvam AI API key: <code>SARVAM_API_KEY</code> in <code>.env</code> or the host's settings.</p>
+                <p><strong>AI madad band hai.</strong> Abhi sirf Hindi aur Hinglish, apne rules se.</p>
+                <p className="ai-how">For better results, set <code>GEMINI_API_KEY</code> or <code>SARVAM_API_KEY</code> in <code>.env</code> or the host's settings.</p>
               </div>
             </div>
           )

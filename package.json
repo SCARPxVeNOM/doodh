@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "seed": "node server/seed.js --reset",
     "test": "node --test test/*.test.js",
+    "ai:compare": "node --env-file-if-exists=.env scripts/ai-compare.js",
     "sarvam:check": "node --env-file-if-exists=.env scripts/sarvam-check.js"
   },
   "dependencies": {

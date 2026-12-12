@@ -1,7 +1,7 @@
 // Is a reply to "Sahi hai?" a yes, a no, or something new? Plain TypeScript, so the tests can load it too.
 // Whole words only: "hai" is not "haan", "November" is not "no". A reply longer than a few words, or one
 // with "lekin / par", is a correction or a new instruction, so it is sent back to the parser instead.
-// Other Indian languages (heard when Sarvam AI is on) have their own short replies below.
+// Other Indian languages (heard when the AI backup is on) have their own short replies below.
 const YES = new Set(['haan', 'han', 'haa', 'ha', 'haanji', 'hanji', 'ji', 'yes', 'yeah', 'yup', 'ok', 'okay', 'theek', 'thik', 'sahi', 'save', 'confirm', 'bilkul', 'done',
   'हाँ', 'हां', 'हा', 'जी', 'ठीक', 'सही', 'सेव', 'ओके', 'बिल्कुल', 'बिलकुल',
   'बरोबर', // Marathi: right
