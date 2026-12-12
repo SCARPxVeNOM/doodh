@@ -223,8 +223,8 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
     task.input('typed');
     const q = preview?.questions.find((x) => !x.soft);
     // A short reply while a question is open answers it; anything longer is a new instruction.
-    // The match list takes any reply: "pehle wale ko phone lagao" needs to know who was first.
-    if (q && (q.field === 'match' || v.split(/\s+/).length <= 3)) answerSpoken(q.field, v); else send(v);
+    // A Bazaar question takes any reply, as the mic does: the server knows "kal subah aath baje" from a new instruction.
+    if (q && (preview?.command.intent.startsWith('bazaar_') || v.split(/\s+/).length <= 3)) answerSpoken(q.field, v); else send(v);
   }
 
   const setLanguage = (l: string) => { setLang(l); storage.set('lang', l); };

@@ -301,7 +301,7 @@ function listQuestion(sk, { today, q, pastTense, slot, addSaid }) {
 const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha'].map(skel));
 
 // Words that sit before "ko / ka / ne / se" but are never a person: "kal ko", "13 tareekh ko", "UPI se".
-const NOT_A_NAME = new Set([
+export const NOT_A_NAME = new Set([
   ...Object.values(P).flatMap((list) => list.flatMap((ph) => ph.split(' '))),
   ...Object.keys(NUM_WORDS).map(skel),
   ...MONTH_SKEL.keys(),
@@ -332,7 +332,8 @@ export function normalise(text) {
     .replace(/([a-zA-Z])(\d)/g, '$1 $2')
     .replace(/[^\p{L}\p{N}.\s]/gu, ' ')
     .replace(/\.(?!\d)/g, ' ');
-  const raw = t.split(/\s+/).filter(Boolean);
+  // "साढ़े" comes back as "saarhe", one sound away from "saare" (all).
+  const raw = t.replace(/(\d+)\s+(?:point|poaint|poinat|paint)\s+(\d)\b/gi, '$1.$2').split(/\s+/).filter(Boolean).map((w) => (/^saarhe$/i.test(w) ? 'sadhe' : w));
   // "saath" is 60 only beside money: "rate saath", "saath rupaye". Elsewhere it means "with".
   const MONEYISH = /^(rupaye|rupaye|rupay|rupaiye|rupiya|rupees|rs|per|ka|ki|ke|kar|karo|ho)$/i;
   raw.forEach((w, i) => {

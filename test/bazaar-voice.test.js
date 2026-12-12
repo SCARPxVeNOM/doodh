@@ -57,7 +57,7 @@ async function setup(t, { joined = true } = {}) {
   const owner = (key, name, shopName, place) => person(identityStore.signInVerifiedOwner(phones[key], { name, locality: 'Dehradun', shopName }), place);
   const asha = owner('asha', 'Asha', 'Asha Dairy', { lat: 30.28, lng: 78 });
   const bina = owner('bina', 'Bina', 'Bina Chai', { lat: 30.298, lng: 78 });
-  return { asha, bina, owner, person, identityStore, bazaar, wait(ms) { time += ms; }, now };
+  return { asha, bina, owner, person, identityStore, bazaar, book: (who) => books.get(who.member.businessId), wait(ms) { time += ms; }, now };
 }
 
 test('first use: location, consent, then the original instruction goes on', async (t) => {
@@ -306,4 +306,140 @@ test('the open demo has no Bazaar, and says so', async (t) => {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '20 litre doodh bechna hai' }),
   });
   assert.equal((await response.json()).readback, 'Bazaar ke liye login kijiye.');
+});
+
+const RAMESH = { name: 'Ramesh', qty: 1, slot: 'morning', start_date: '2026-12-01', rate: 60 };
+
+test('a khata instruction during any Bazaar question is followed, never answered "Theek hai"', async (t) => {
+  const { asha, bina } = await setup(t);
+  for (const who of [asha, bina]) await who.post('/customers', RAMESH);
+  await asha.say('20 litre doodh bechna hai kal tak'); await asha.yes();
+  const toKhata = async (who, opening, text) => {
+    await who.fresh(opening);
+    assert.ok(who.card.questions.length, opening);
+    const card = await who.say(text);
+    assert.doesNotMatch(card.command.intent, /^bazaar/, `${opening} / ${text} -> ${card.command.intent}: ${card.readback}`);
+    assert.equal(card.call, undefined);
+  };
+  await toKhata(asha, 'doodh dhoondo', 'Ramesh ko kal doodh mat dena'); // "10 km tak dekhun?"
+  await toKhata(asha, 'doodh bechna hai', 'Ramesh ko kal 3 litre doodh dena'); // "Kitne litre?"
+  await toKhata(asha, '10 litre doodh chahiye', 'Ramesh ko kal doodh mat dena'); // "Kab tak?"
+  await toKhata(asha, 'doodh bechna hai', 'sabka hisaab batao');
+  for (const text of ['Ramesh ko agle 3 din doodh mat dena', 'Pehle Ramesh ka hisaab batao', 'Ramesh ka phone number kya hai', 'Ramesh ne pehle wale mahine ke 500 diye', 'Suresh ne pehle wale mahine ke 500 diye', 'pehle sabka hisaab batao']) {
+    await toKhata(bina, 'doodh dhoondo', text);
+  }
+});
+
+test('a khata instruction is not taken as refusing consent', async (t) => {
+  const { asha } = await setup(t, { joined: false });
+  await asha.post('/customers', RAMESH);
+  await asha.say('20 litre doodh bechna hai kal tak'); await asha.say('राजपुर रोड');
+  assert.equal(asha.card.questions[0].field, 'consent');
+  assert.doesNotMatch((await asha.say('Ramesh ko kal doodh mat dena')).command.intent, /^bazaar/);
+});
+
+test('another Bazaar instruction during a question is followed too', async (t) => {
+  const { asha } = await setup(t);
+  await asha.say('20 litre doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('doodh bechna hai');
+  assert.equal((await asha.say('meri post rok do')).command.intent, 'bazaar_hold');
+});
+
+test('places are understood in Hindi script', async (t) => {
+  const { asha, bazaar } = await setup(t, { joined: false });
+  for (const [said, name] of [['राजपुर रोड', 'Rajpur Road'], ['रायपुर', 'Raipur'], ['क्लॉक टावर', 'Clock Tower'], ['क्लेमेंट टाउन', 'Clement Town'], ['आईएसबीटी', 'ISBT'], ['विकास नगर', 'Vikasnagar'], ['Vikas Nagar', 'Vikasnagar'], ['प्रेम नगर', 'Prem Nagar'], ['डोईवाला', 'Doiwala'], ['बल्लूपुर', 'Ballupur'], ['सहस्त्रधारा रोड', 'Sahastradhara Road']]) {
+    await asha.fresh('meri jagah badlo');
+    await asha.say(said);
+    assert.equal(bazaar.place(asha.member)?.locality, name, said);
+  }
+});
+
+test('"do sau" is two hundred litres, for a post and for a sale', async (t) => {
+  const { asha } = await setup(t);
+  for (const [said, ml] of [['do sau', 200_000], ['paanch sau', 500_000], ['ek sau pachas', 150_000], ['ek hazaar', 1_000_000], ['sau', 100_000], ['साढ़े सात', 7500], ['paanch', 5000]]) {
+    await asha.fresh('doodh bechna hai kal tak');
+    assert.equal((await asha.say(said)).command.ml, ml, said);
+  }
+  await asha.fresh('ek hazaar litre doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('doodh bik gaya');
+  assert.match((await asha.say('paanch sau')).readback, /500 litre bik gaya/);
+  await asha.fresh('doodh bik gaya');
+  assert.match((await asha.say('sab')).readback, /1,000 litre bik gaya/);
+});
+
+test('"badha do" and "kam karo" change the post by that much, and the rate stays a rate', async (t) => {
+  const { asha } = await setup(t);
+  await asha.say('30 litre doodh bechna hai kal tak 60 rupaye'); await asha.yes();
+  assert.match((await asha.fresh('meri post mein 5 litre badha do')).readback, /ab 35 litre/);
+  assert.match((await asha.fresh('meri post mein 5 litre kam karo')).readback, /ab 25 litre/);
+  assert.match((await asha.fresh('meri post ka rate 5 rupaye kam karo')).readback, /ab 30 litre.*₹55/);
+  assert.match((await asha.fresh('meri post ka rate hata do')).questions[0].question, /Kya badalna hai/);
+  await asha.fresh('20 litre bik gaya'); await asha.yes();
+  assert.match((await asha.fresh('meri post 10 litre kar do')).questions[0].question, /20 litre.*ja chuka/);
+});
+
+test('"wapas lo" follows the newest save that can still be taken back', async (t) => {
+  const { asha, book } = await setup(t);
+  await asha.post('/customers', RAMESH);
+  const stamp = (at) => book(asha).prepare('UPDATE audit SET at = ? WHERE id = (SELECT max(id) FROM audit)').run(at);
+  await asha.say('Ramesh ne 1000 rupaye cash diye'); await asha.yes(); stamp('2026-12-14 04:00:00');
+  await asha.fresh('20 litre doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('8 litre bik gaya'); await asha.yes(); // 04:30
+  book(asha).prepare("INSERT INTO audit(actor, action, detail, at) VALUES ('Asha', 'family', '{}', '2026-12-14 04:40:00')").run();
+  assert.match((await asha.fresh('wapas lo')).readback, /8 litre wali entry/);
+  await asha.fresh('Ramesh ne 500 rupaye cash diye'); await asha.yes(); stamp('2026-12-14 05:00:00');
+  assert.equal((await asha.fresh('wapas lo')).command.intent, 'undo_last');
+  await asha.yes();
+  assert.match((await asha.fresh('wapas lo')).readback, /8 litre wali entry/);
+});
+
+test('a sale never moves to another post when the chosen one closes', async (t) => {
+  const { asha, bazaar } = await setup(t);
+  await asha.say('20 litre gaay ka doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('30 litre bhains ka doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('8 litre bik gaya');
+  assert.match((await asha.say('gaay wali')).readback, /gaay/); // the spoken words name the post
+  const cow = bazaar.ownPosts(asha.member).find((p) => p.milk === 'cow');
+  bazaar.hold(asha.member, { postId: cow.id, version: cow.version, kind: 'close' });
+  const out = await asha.yes();
+  assert.equal(out.ok, false);
+  assert.ok(!out.preview?.ready);
+  assert.equal(bazaar.ownPosts(asha.member)[0].leftMl, 30_000);
+});
+
+test('after a call: Hindi replies, "busy hai", and a shop said by name', async (t) => {
+  const { bina, owner, bazaar, now } = await setup(t);
+  for (const [key, shop, km] of [['chetan', 'Chetan Dairy', 1], ['dev', 'Dev Dairy', 2], ['esha', 'Esha Dairy', 3]]) {
+    const s = owner(key, key, shop, { lat: 30.298 + km / 111.2, lng: 78 });
+    bazaar.create(s.member, { direction: 'sell', quantityMl: 10_000, expiresAt: now() + 5 * HOUR });
+  }
+  for (const reply of ['अगला बताओ', 'नहीं बनी', 'busy hai', 'दूध खत्म हो गया']) {
+    await bina.fresh('doodh dhoondo');
+    assert.equal((await bina.say('पहले वाले को फोन लगाओ')).call.name, 'Chetan Dairy');
+    assert.match((await bina.say(reply)).readback, /^Dev Dairy/, reply);
+  }
+  await bina.fresh('doodh dhoondo');
+  await bina.say('pehle wale ko phone lagao');
+  assert.equal((await bina.say('Dev Dairy ko phone lagao')).call.name, 'Dev Dairy');
+  await bina.fresh('doodh dhoondo');
+  assert.equal((await bina.say('देव डेयरी को फोन लगाओ')).call.name, 'Dev Dairy');
+  assert.match((await bina.say('Esha Dairy ko block karo')).readback, /^Esha Dairy ko block/);
+  await bina.fresh('doodh dhoondo');
+  await bina.say('pehle wale ko phone lagao');
+  const stranger = await bina.say('Mohit ko phone lagao');
+  assert.equal(stranger.call, undefined);
+  assert.match(stranger.readback, /list mein nahi/);
+  await bina.fresh('20 litre doodh chahiye kal tak'); await bina.yes();
+  await bina.say('pehle wale ko phone lagao');
+  assert.equal((await bina.say('baat ho gayi das litre mil gaya')).command.ml ?? bina.card.command.then.ml, 10_000);
+});
+
+test('leaving withdraws the number even if an old post comes back', async (t) => {
+  const { asha, bina, bazaar } = await setup(t);
+  await asha.say('20 litre doodh bechna hai kal tak'); await asha.yes();
+  await asha.fresh('sab doodh bik gaya'); await asha.yes();
+  await asha.fresh('bazaar chhodo'); await asha.yes();
+  await asha.fresh('bazaar wali entry wapas lo'); await asha.yes();
+  bazaar.setPlace(asha.member, { lat: 30.28, lng: 78 });
+  assert.match((await bina.say('doodh dhoondo')).questions[0].question, /nahi mila/);
 });

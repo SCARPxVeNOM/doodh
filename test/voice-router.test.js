@@ -77,3 +77,74 @@ test('every sentence already in the khata tests still goes to the khata, even fo
   }
   assert.ok(checked > 1000);
 });
+
+test('a Bazaar sentence stays in the Bazaar whatever the grahaks are called', () => {
+  const names = `Kallu Kalu Subhash Raja Rama Rana Ravi Rahul Rajesh Ramesh Suresh Mahesh Dinesh Naresh Mukesh Rakesh Shyam Sham Amit Ajay Vijay Sanjay Anil Sunil Anita Sunita Kavita Savita
+    Babita Geeta Seeta Sita Meena Reena Teena Leena Veena Neena Diya Riya Priya Jaya Maya Chaya Kiran Karan Karim Arun Varun Tarun Kamal Vimal Milan Mohan Sohan Rohan Gopal Bhola Bholu Golu Sonu Monu
+    Tinku Pinku Chintu Pintu Bittu Guddu Pappu Lalu Kaka Baba Bala Asha Usha Nisha Disha Tara Hari Giri Mani Rani Roop Deep Sandeep Kuldeep Pradeep Balbir Ranbir Baljit Harjeet Manjeet Gurdeep Satish
+    Harish Girish Manish Ashish Nitin Vipin Sachin Pavan Deva Dev Beena Becharam Bikram Vikram Lakhan Madan Chaman Aman Raman Naman Saman Daya Gaurav Saurabh Litu Dudhnath Postman Lila Lata Mala Kala Bina Hema Rekha Seema Reema Neha Neeta Mita`.split(/\s+/);
+  const sentences = ['bazaar mein 20 litre doodh bechna hai kal tak', 'Kal subah aath baje tak 15 litre gaay ka doodh chahiye', 'kaun doodh bech raha hai', 'mere paas 20 litre doodh bacha hai aaj shaam tak',
+    'aath litre bik gaya', 'meri post rok do', 'meri post mein kitna bacha', 'fat 6 rate 60 20 litre doodh bechna hai kal tak', 'do ghante mein 20 litre doodh chahiye', 'sab doodh bik gaya',
+    'कल सुबह आठ बजे तक 15 लीटर गाय का दूध चाहिए', 'मेरे पास 20 लीटर दूध बचा है बेचना है', 'कौन दूध बेच रहा है', 'मेरी पोस्ट रोक दो', 'bhains ka doodh kahan milega', 'bazaar chhodo'];
+  const wrong = [];
+  for (const text of sentences) {
+    const plain = parseBazaar(text, { now, customers: [], openPosts }).intent;
+    for (const name of names) {
+      const got = parseBazaar(text, { now, customers: [{ id: 1, name }], openPosts })?.intent;
+      if (got !== plain) wrong.push(`${name}: ${text} -> ${got}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('a named grahak always means the khata, even beside "bazaar", "post" or a name that looks like a verb', () => {
+  const people = ['Ramu', 'Amit', 'Sunita', 'Karan', 'Karim', 'Milan', 'Diya', 'Kallu', 'Subhash'].map((name, id) => ({ id, name }));
+  for (const text of ['Bazaar wale Ramu ka doodh band karo', 'बाज़ार वाले रामू का दूध बंद करो', 'market wale Amit ka doodh band karo', 'Post office wali Sunita ka rate 65 kar do', 'post office wali Sunita ka doodh phir se chalu karo',
+    'Karan ke ghar kal 5 litre doodh chahiye', 'Karan ko 5 litre doodh chahiye', 'Milan ko 2 litre doodh diya', 'Diya ko 2 litre doodh diya', 'Kallu ko kal 3 litre doodh chahiye', 'Subhash ko 5 litre diya', 'Rames ko 8 litre bik gaya Ramu']) {
+    assert.equal(parseBazaar(text, { now, customers: people, openPosts }), null, text);
+  }
+});
+
+test('household needs without a name do not become public posts', () => {
+  for (const text of ['kal 2 litre zyada chahiye', 'aadha litre doodh aur chahiye', 'Sharma ji ke yahan 2 litre doodh chahiye kal', 'naya grahak jodo Bazaar Road wale Sharma ji 2 litre', 'Bazaar wale Mohit ka doodh band karo']) {
+    const got = parseBazaar(text, { now, customers, openPosts });
+    assert.ok(got === null || got.intent === 'bazaar_which', `${text} -> ${got?.intent}`);
+  }
+  for (const text of ['किसको दूध चाहिए कल', 'kal kisko doodh chahiye']) assert.equal(parseBazaar(text, { now, customers, openPosts }).intent, 'bazaar_which', text);
+});
+
+test('numbers are heard whole: hundreds, halves, points and clock times, in both scripts', () => {
+  const litres = [['साढ़े सात लीटर दूध बेचना है', 7500], ['sadhe teen sau litre doodh bechna hai', 350_000], ['paune do sau litre doodh bechna hai', 175_000], ['dedh sau litre doodh bechna hai', 150_000], ['dhai sau litre doodh bechna hai', 250_000],
+    ['sau litre doodh bechna hai', 100_000], ['सौ लीटर दूध बेचना है', 100_000], ['ek sau pachas litre doodh bechna hai', 150_000], ['sava do litre doodh bechna hai', 2250], ['dedh hazaar litre doodh bechna hai', 1_500_000], ['20 litre fat 6 bechna hai', 20_000]];
+  for (const [text, ml] of litres) assert.equal(parseBazaar(text, { now, customers, openPosts }).ml, ml, text);
+  for (const [text, fat] of [['20 litre doodh bechna hai साढ़े छह फैट', 6.5], ['20 litre doodh bechna hai 6 point 5 fat', 6.5], ['20 litre doodh bechna hai 6.5 fat', 6.5], ['10 litre fat 6 doodh bechna hai', 6]]) assert.equal(parseBazaar(text, { now, customers, openPosts }).fat, fat, text);
+  assert.equal(parseBazaar('20 litre doodh bechna hai sadhe pachpan rupaye', { now, customers, openPosts }).pricePaise, 5550);
+  for (const [text, until] of [['20 litre doodh bechna hai kal साढ़े आठ बजे तक', '12-15T08:30'], ['20 litre doodh bechna hai kal subah 8:30 tak', '12-15T08:30'], ['20 litre doodh bechna hai kal subah 8.30 baje tak', '12-15T08:30'],
+    ['20 litre doodh chahiye dedh ghante mein', '12-14T11:30'], ['aaj shaam ka 20 litre doodh bechna hai kal subah tak', '12-15T10:00'], ['20 litre doodh bechna hai budhvar shaam tak', '12-16T20:00']]) {
+    const got = parseBazaar(text, { now, customers, openPosts });
+    assert.equal(india(got.expiresAt), until, text);
+    assert.equal(got.ml, 20_000, text);
+  }
+});
+
+test('more ways to say sell, buy and change', () => {
+  for (const [text, direction] of [['mujhe 15 litre doodh chaiye kal subah tak', 'buy'], ['15 litre doodh chahiyen kal subah tak', 'buy'], ['20 litre doodh bechunga kal subah tak', 'sell'], ['20 litre doodh kharidunga', 'buy'],
+    ['mere paas 50 litre doodh extra hai bechna hai', 'sell'], ['मेरे पास 5 लीटर एक्स्ट्रा दूध है बेचना है', 'sell']]) {
+    const got = parseBazaar(text, { now, customers, openPosts });
+    assert.equal(got?.intent, 'bazaar_post', text);
+    assert.equal(got.direction, direction, text);
+  }
+  assert.equal(parseBazaar('meri post mein 5 litre badha do', { now, customers, openPosts }).by, 1);
+  assert.equal(parseBazaar('मेरी पोस्ट में पांच लीटर बढ़ा दो', { now, customers, openPosts }).by, 1);
+  assert.equal(parseBazaar('meri post mein 5 litre kam karo', { now, customers, openPosts }).by, -1);
+  assert.equal(parseBazaar('meri post badha kar 35 litre kar do', { now, customers, openPosts }).by, 0);
+  assert.equal(parseBazaar('meri post ka rate hata do', { now, customers, openPosts }).intent, 'bazaar_edit');
+  assert.equal(parseBazaar('meri 20 litre wali post hata do', { now, customers, openPosts }).intent, 'bazaar_hold');
+});
+
+test('a person this khata does not know is still heard as a person', () => {
+  for (const name of ['Suresh', 'Kishan', 'Sabina', 'Hamid', 'Batra', 'Bechan', 'Karan', 'Milan', 'Surendra', 'Mujeeb', 'Sharma ji', 'Mohit', 'मोहित', 'सुरेश', 'किशन']) {
+    const ko = /[a-z]/i.test(name) ? 'ko 20 litre doodh bechna hai' : 'को 20 लीटर दूध बेचना है';
+    assert.equal(parseBazaar(`${name} ${ko}`, { now, customers, openPosts }).intent, 'bazaar_which', name);
+  }
+});

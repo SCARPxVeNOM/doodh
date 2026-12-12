@@ -197,6 +197,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       return q(`SELECT p.*, l.lat, l.lng FROM posts p JOIN places l ON l.business_id = p.business_id
           WHERE p.expires_at > ? AND p.direction = ? AND p.business_id <> ?
             AND (? IS NULL OR p.milk IS NULL OR p.milk = ?)
+            AND EXISTS (SELECT 1 FROM consents c WHERE c.account_id = p.account_id AND c.business_id = p.business_id)
             AND NOT EXISTS (SELECT 1 FROM suspensions s WHERE s.business_id = p.business_id)
             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.business_id = ? AND b.blocked_id = p.business_id) OR (b.business_id = p.business_id AND b.blocked_id = ?))`)
         .all(now(), direction, member.businessId, milk, milk, member.businessId, member.businessId)

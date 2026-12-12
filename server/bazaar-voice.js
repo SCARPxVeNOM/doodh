@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import { BazaarError, kmBetween } from './bazaar.js';
+import { lastSave } from './actions.js';
 import { parseFamily } from './family-voice.js';
-import { matchCustomer, normalise, numAt, skel } from './parser.js';
+import { normalise, parseCommand, transliterate } from './parser.js';
 import { saveOnce } from './save-once.js';
-import { isBareUndo, milkDetails, parseBazaar } from './voice-router.js';
+import { changeBy, heard, isBareUndo, milkDetails, namedIn, numberAt, parseBazaar, someone } from './voice-router.js';
 
 const LOCALITIES = JSON.parse(readFileSync(new URL('./localities.json', import.meta.url), 'utf8'));
 const PAGE = 3;
@@ -31,16 +32,24 @@ const describe = (p) => `${litres(p.quantityMl)} ${milkOf(p)} ${p.direction === 
 
 // Spoken replies, compared in skel() spelling.
 const words = (text) => normalise(text).sk;
-const said = (text, re) => re.test(words(text).join(' '));
-const isNo = (text) => said(text, /\b(?:nahi|nahin|na|no|mat|rehne|cancel)\b/);
+const said = (text, re) => heard(text).says(re);
+const isNo = (text) => !said(text, /\bkoi bat nahin?\b/) && said(text, /\b(?:nahi|nahin|na|no|mat|rehne|cancel)\b/);
 const isYes = (text) => !isNo(text) && said(text, /^(?:han|ha|haan|ji|yes|ok|okay|tik|sahi|bilkul)\b/);
+const PHONE = /\b(?:fon|call|kol|number|nambar|lagao|laga do)\b/;
+const ABOUT = /\b(?:blo[ck]|report|riport|sikayat|shikayat)/;
 function ordinal(text) {
-  const sk = words(text);
-  const i = [/^(?:pehl[aei]|pahal[aei]|pahl[aei]|first)$/, /^(?:dusr[aei]|dusar[aei]|second)$/, /^(?:tisr[aei]|tisar[aei]|third)$/].findIndex((re) => sk.some((w) => re.test(w)));
+  const { sk, any } = heard(text);
+  const i = [/^(?:pehl[aei]|pahal[aei]|pahl[aei]|first)$/, /^(?:dusr[aei]|dusar[aei]|second)$/, /^(?:tisr[aei]|tisar[aei]|third)$/].findIndex(any);
   if (i >= 0) return i;
-  const n = sk.length && sk.length <= 2 ? numAt(sk, 0) : null; // "do", "do number"
+  const n = sk.length <= 2 ? numberAt(sk, 0)?.n : null; // "do", "do number"
   return n >= 1 && n <= PAGE ? n - 1 : -1;
 }
+// Shop names as people say them: "Dev Dairy" is asked for as "Dev".
+const shopNamed = (text, shops) => namedIn(words(text), shops).customer?.id ?? null;
+
+// "राजपुर" is rajapur and "क्लॉक" is klok: compare the sounds, not the spelling.
+const sound = (text) => transliterate(text).toLowerCase().replace(/[^a-z]/g, '').replace(/ck|c(?!h)/g, 'k').replace(/y/g, 'i').replace(/w/g, 'v').replace(/oo/g, 'u').replace(/ee/g, 'i')
+  .replace(/([bcdgjkpst])h/g, '$1').replace(/a/g, '').replace(/(.)\1+/g, '$1').replace(/^.?ies?biti$|^eiesbiti$/, 'isbt');
 
 // "30.28,78.01,40" from the phone (the last number is its accuracy in metres), or a locality's name.
 function placeFrom(value, spoken) {
@@ -50,8 +59,8 @@ function placeFrom(value, spoken) {
     const nearest = LOCALITIES.map((l) => ({ ...l, km: kmBetween({ lat, lng }, l) })).sort((a, b) => a.km - b.km)[0];
     return { lat, lng, locality: nearest?.km <= 3 ? nearest.name : null };
   }
-  const heard = words(String(spoken ?? value)).join(' ');
-  const l = LOCALITIES.find((x) => x.name === value) || LOCALITIES.find((x) => heard.includes(skel(x.name.split(' ')[0])));
+  const place = sound(String(spoken ?? value));
+  const l = LOCALITIES.find((x) => x.name === value) || LOCALITIES.find((x) => place.includes(sound(x.name.split(' ')[0])));
   return l ? { lat: l.lat, lng: l.lng, locality: l.name } : null;
 }
 
@@ -89,12 +98,14 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
 
   // One of this business's posts: the only one that fits, or ask which.
   function pick(cmd, posts, none) {
-    const chosen = posts.find((p) => p.id === cmd.postId) || (posts.length === 1 ? posts[0] : null);
+    const chosen = cmd.postId ? posts.find((p) => p.id === cmd.postId) : posts.length === 1 ? posts[0] : null;
     if (chosen) {
       cmd.postId = chosen.id;
       cmd.version = chosen.version;
       return { post: chosen };
     }
+    // The post they chose has closed. Never move what they said to another one.
+    if (cmd.postId) return { reply: tell(cmd, 'Woh post ab khuli nahi hai. Dobara boliye.') };
     if (!posts.length) return { reply: tell(cmd, none) };
     return { reply: ask(cmd, 'post', 'Kaunsi post?', posts.map((p) => ({ value: p.id, label: `${describe(p)}, ${litres(p.leftMl)} baaki` }))) };
   }
@@ -167,7 +178,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       const took = Math.min(cmd.ml, post.leftMl);
       const left = post.leftMl - took;
       const done = cmd.ml > post.leftMl ? `sirf ${litres(took)} baaki tha, utna hi likhenge` : `${litres(took)} ${selling ? 'bik gaya' : 'mil gaya'}`;
-      return save(cmd, `Bazaar mein: ${done}. ${left ? `${litres(left)} baaki rahega.` : 'Post band ho jayegi.'}`,
+      const which = fits.length > 1 ? ` (${litres(post.quantityMl)} ${milkOf(post)} wali post)` : '';
+      return save(cmd, `Bazaar mein${which}: ${done}. ${left ? `${litres(left)} baaki rahega.` : 'Post band ho jayegi.'}`,
         [['Post', describe(post)], [selling ? 'Bika' : 'Mila', litres(took)], ['Baaki', litres(left)]]);
     },
 
@@ -197,6 +209,17 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       const { post, reply } = pick(cmd, ownPosts(member, (p) => p.status !== 'expired' && (!cmd.milk || p.milk === cmd.milk)), 'Bazaar mein aapki koi post khuli nahi hai.');
       if (reply) return reply;
       if (!cmd.ml && !cmd.pricePaise && !cmd.expiresAt) return ask(cmd, 'change', 'Kya badalna hai? Litre, rate ya samay boliye.', [], 'text');
+      if (cmd.by && !(cmd.pricePaise && !post.pricePaise)) { // "5 litre badha do": work out the new total
+        if (cmd.ml) cmd.ml = post.quantityMl + cmd.by * cmd.ml;
+        if (cmd.pricePaise) cmd.pricePaise = post.pricePaise + cmd.by * cmd.pricePaise;
+      }
+      cmd.by = 0;
+      const gone = post.quantityMl - post.leftMl;
+      const wrong = cmd.ml != null && cmd.ml < gone ? `${litres(gone)} pehle hi ja chuka hai.`
+        : cmd.ml != null && (cmd.ml < 500 || cmd.ml > 2_000_000) ? 'Doodh aadha litre se 2,000 litre tak ho sakta hai.'
+          : cmd.pricePaise != null && (cmd.pricePaise <= 0 || cmd.pricePaise > 100_000) ? 'Rate ₹1 se ₹1,000 litre tak ho sakta hai.'
+            : cmd.expiresAt && (cmd.expiresAt <= now() || cmd.expiresAt > now() + 48 * 3600_000) ? 'Samay agle 48 ghante ke andar ka hona chahiye.' : null;
+      if (wrong) return ask({ ...cmd, ml: null, pricePaise: null, expiresAt: null }, 'change', `${wrong} Kya karna hai?`, [], 'text');
       const rate = (p) => (p.pricePaise ? `, ${rupees(p.pricePaise)}` : '');
       const next = { ...post, quantityMl: cmd.ml ?? post.quantityMl, pricePaise: cmd.pricePaise ?? post.pricePaise, expiresAt: cmd.expiresAt ?? post.expiresAt };
       return save(cmd, `Bazaar mein: ab ${describe(next)}${rate(next)}.`, [['Pehle', describe(post) + rate(post)]]);
@@ -261,21 +284,34 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     if (value === 'next') return preview(advance(cmd), member);
     if (value === 'done') return closing(cmd, 'Badhiya. Doodh mil jaye ya bik jaye to mujhe litre bata dijiye.');
     if (spoken == null) return cmd.matches.includes(value) ? call(cmd, value, member) : null;
+    const shops = [...new Set([...cmd.matches, cmd.focus].filter(Boolean))].map((id) => ({ id, name: identityStore.business(store.posterOf(id))?.name || '' }));
+    const named = shopNamed(spoken, shops);
+    const few = words(spoken).length <= 8;
     const at = ordinal(spoken);
-    const target = at >= 0 ? cmd.matches[at] : cmd.focus || (cmd.matches.length === 1 ? cmd.matches[0] : null);
+    const wantsCall = said(spoken, PHONE);
+    if (!named && someone(words(spoken), /^(?:ko|ka|ki|ke|ne|se)$/)) { // somebody who was not read out
+      return wantsCall || said(spoken, ABOUT) ? { ...preview(cmd, member), readback: 'Yeh naam list mein nahi hai.' } : null;
+    }
+    const target = named || (at >= 0 ? cmd.matches[at] : cmd.focus || (cmd.matches.length === 1 ? cmd.matches[0] : null));
     if (target && said(spoken, /\bblo[ck]/)) return preview({ ...cmd, intent: 'bazaar_block', text: spoken, postId: target }, member);
     if (target && said(spoken, /\b(?:report|riport|sikayat|shikayat)/)) return preview({ ...cmd, intent: 'bazaar_report', text: spoken, postId: target }, member);
     if (said(spoken, /\baur (?:bata|dika|log|koi)/)) return preview({ ...cmd, page: 'next' }, member);
-    if (said(spoken, /\b(?:agl[aei]|busy|biji|bisi|next)\b|nahi ban|katam|nahi uta/)) return preview(advance(cmd), member);
+    const days = said(spoken, /\b(?:din|dino|mahin[aei]|haft[aei]|tarik)\b/); // "agle 3 din" is a date
+    if (few && !days && said(spoken, /\b(?:agl[aei]|bus[iy]|biji|bisi|vyast|viast|next)\b|nahin? ban|\bkat[ae]?m\b|nahin? uta/)) return preview(advance(cmd), member);
     if (said(spoken, /\b(?:bat ho ga|bat ban ga|ban gai|ho gai|pakka|done)/)) return aboutMatch(cmd, 'done', null, member);
-    if (words(spoken).length <= 8 && target && (at >= 0 || isYes(spoken) || said(spoken, /\b(?:fon|call|kol|number|nambar|lagao|laga do)\b/))) return call(cmd, target, member);
+    const chosen = at >= 0 && (words(spoken).length <= 2 || said(spoken, /\bval[aei]\b/)); // "pehle wala", not "pehle hisaab batao"
+    if (few && target && (wantsCall || chosen || (named && words(spoken).length <= 3) || isYes(spoken))) return call(cmd, target, member);
     if (isNo(spoken) && words(spoken).length <= 2) return closing(cmd, 'Theek hai.');
     return null;
   }
 
   // Each returns the next command, or null when the answer was not understood.
-  const lone = (text) => { const { sk } = normalise(text); return sk.length ? numAt(sk, 0) : null; };
-  const yesOrNo = ({ value, spoken }) => (value === 'yes' || (spoken != null && isYes(spoken)) ? true : value === 'no' || (spoken != null && isNo(spoken)) ? false : null);
+  const lone = (text) => { const sk = words(text); return sk.length > 4 ? null : sk.map((_, i) => numberAt(sk, i)).find(Boolean)?.n ?? null; };
+  const brief = (text) => words(text).length <= 6 && !said(text, /\b(?:dud|litre|liter)\b/); // a longer "nahi" is about something else
+  const yesOrNo = ({ value, spoken }) => {
+    if (spoken == null) return value === 'yes' ? true : value === 'no' ? false : null;
+    return !brief(spoken) ? null : isYes(spoken) ? true : isNo(spoken) ? false : null;
+  };
   const answers = {
     place(cmd, { value, spoken, member }) {
       const place = placeFrom(value, spoken);
@@ -293,6 +329,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       return direction && { ...cmd, direction };
     },
     ml(cmd, { text, details }) {
+      if (cmd.intent === 'bazaar_pickup' && said(text, /^(?:sab|sar[ai]|pur[ai])\b/) && !details.ml) return { ...cmd, all: true };
       const ml = details.ml ?? Math.round((lone(text) ?? 0) * 1000);
       return ml ? { ...cmd, ml } : null;
     },
@@ -300,7 +337,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       const at = details.expiresAt ?? (lone(text) === null ? null : milkDetails(`${text} baje`, now()).expiresAt);
       return at && { ...cmd, expiresAt: at };
     },
-    change: (cmd, { details: { ml, pricePaise, expiresAt } }) => (ml || pricePaise || expiresAt ? { ...cmd, ml, pricePaise, expiresAt } : null),
+    change: (cmd, { text, details: { ml, pricePaise, expiresAt } }) => (ml || pricePaise || expiresAt ? { ...cmd, ml, pricePaise, expiresAt, by: changeBy(text) } : null),
     wider(cmd, a) {
       const agreed = yesOrNo(a);
       return agreed === null ? null : agreed ? { ...cmd, km: 10, page: 'next' } : { ...cmd, intent: 'bazaar_info', say: 'Theek hai.' };
@@ -313,8 +350,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     business(cmd, { value, spoken, member }) {
       if (spoken == null) return { ...cmd, business: value };
       const known = store.blocked(member).map((id) => ({ id, name: identityStore.business(id)?.name || '' }));
-      const { customer } = matchCustomer(words(spoken), known);
-      return customer && { ...cmd, business: customer.id };
+      const id = shopNamed(spoken, known);
+      return id && { ...cmd, business: id };
     },
     post(cmd, { value, spoken, text, details, member }) {
       const offered = (preview(cmd, member).questions[0]?.options || []).map((o) => store.own(member, o.value));
@@ -353,15 +390,40 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   };
 
   const signed = (req, shown) => ({ ...shown, command: draftProofs.sign(shown.command, req.sessionToken) });
+  const grahaks = (member) => resolveDairy(member.businessId).prepare('SELECT id, name FROM customers').all();
+
+  // A reply that is really a new instruction: it names a grahak, or is complete on its own.
+  // Checked before the reply is read, so "Ramesh ko kal doodh mat dena" is never a "nahi" to our question.
+  const YES_NO_FIELDS = new Set(['consent', 'wider', 'request', 'place', 'book', 'business']);
+  const KHATA_WHOLE = new Set(['bill_all', 'query_customers', 'query_delivery', 'query_pending', 'query_list', 'query_sales', 'add_customer']);
+  function isNewInstruction(cmd, field, text, member) {
+    if (words(text).length < 2) return false;
+    if (parseFamily(text)) return true;
+    if (field === 'book' && words(text).length <= 4 && said(text, /\b(?:bajar|mandi|market|grahak|kat[ae]|customer)\b/)) return false;
+    if (field === 'place' && words(text).length <= 4 && placeFrom(null, text)) return false; // Prem Nagar, not Prem
+    if (field === 'match' && (said(text, PHONE) || said(text, ABOUT) || words(text).length <= 2)) {
+      const shops = cmd.matches.map((id) => ({ id, name: identityStore.business(store.posterOf(id))?.name || '' }));
+      if (shopNamed(text, shops)) return false;
+    }
+    if (field === 'business' && shopNamed(text, store.blocked(member).map((id) => ({ id, name: identityStore.business(id)?.name || '' })))) return false;
+    const customers = grahaks(member);
+    const named = namedIn(words(text), customers);
+    if (named.customer || named.candidates.length) return true;
+    const intent = parseBazaar(text, { customers, openPosts: ownPosts(member), now: now() })?.intent;
+    if (field === 'match') return ['bazaar_hold', 'bazaar_edit', 'bazaar_balance', 'bazaar_pickup', 'bazaar_which', 'bazaar_undo', 'bazaar_leave', 'bazaar_place', 'bazaar_unblock'].includes(intent);
+    if (intent && intent !== cmd.intent && intent !== 'bazaar_info' && (intent !== 'bazaar_post' || YES_NO_FIELDS.has(field))) return true;
+    return KHATA_WHOLE.has(parseCommand(text, { customers, today: new Date(now() + 5.5 * 3600_000).toISOString().slice(0, 10) }).intent);
+  }
+
   function understand(req, text) {
     const { member } = req;
     if (!text || parseFamily(text)) return null;
     const db = resolveDairy(member.businessId);
-    let command = parseBazaar(text, { customers: db.prepare('SELECT id, name FROM customers').all(), openPosts: ownPosts(member), now: now() });
+    let command = parseBazaar(text, { customers: grahaks(member), openPosts: ownPosts(member), now: now() });
     if (!command && isBareUndo(text)) {
       // "Wapas lo" fits both books: the newer save wins.
       const last = store.lastPickup(member);
-      const khata = db.prepare('SELECT at FROM audit WHERE actor = ? ORDER BY id DESC LIMIT 1').get(member.name);
+      const khata = lastSave(db, { actor: member.name })?.row; // what the khata itself would take back
       if (!last || (khata && Date.parse(`${khata.at.replace(' ', 'T')}Z`) > last.at)) return null;
       command = { text, intent: 'bazaar_undo', customer: null, missing: [], pickup: null };
     }
@@ -387,6 +449,11 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     const { field, value, spoken } = req.body;
     if (!cmd.missing.includes(field)) return res.json(signed(req, preview(cmd, member)));
     const text = String(spoken ?? value ?? '').trim().slice(0, 500);
+    const startOver = () => {
+      const command = understand(req, text);
+      return command ? res.json(signed(req, preview(command, member))) : toKhata(req, text, next);
+    };
+    if (spoken != null && isNewInstruction(cmd, field, text, member)) return startOver();
     let shown = null;
     if (field === 'match') shown = aboutMatch(cmd, value, spoken, member);
     else if (field === 'book') {
@@ -399,10 +466,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     }
     if (shown) return res.json(signed(req, shown));
     // A longer reply that answers nothing is a new instruction, for the Bazaar or the khata.
-    if (spoken != null && words(text).length > 3) {
-      const command = understand(req, text);
-      return command ? res.json(signed(req, preview(command, member))) : toKhata(req, text, next);
-    }
+    if (spoken != null && words(text).length > 3) return startOver();
     res.json({ ...signed(req, preview(cmd, member)), unresolved: text });
   });
 

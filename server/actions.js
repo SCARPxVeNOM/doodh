@@ -220,7 +220,7 @@ function cancelTargets(db, cmd) {
 }
 
 // The latest save that can still be taken back: by this person, or for this customer if one was named.
-function lastSave(db, { actor, customerId }) {
+export function lastSave(db, { actor, customerId }) {
   const rows = customerId
     ? db.prepare("SELECT * FROM audit WHERE undone=0 AND customer_id=? AND action != 'undo' ORDER BY id DESC LIMIT 60").all(customerId)
     : db.prepare("SELECT * FROM audit WHERE undone=0 AND actor IS ? AND action != 'undo' ORDER BY id DESC LIMIT 60").all(actor ?? null);
