@@ -35,6 +35,7 @@ export function createSessionRouter({identityStore, phoneVerifier, secureCookies
       await phoneVerifier.start(phone);
       res.json({ok:true});
     } catch (error) {
+      if (error.status) identityStore.releaseCode(phone); // a timeout has no status: that SMS may still arrive
       res.status(error.status === 429 ? 429 : 503).json({error:'Could not send the verification code. Try again later.'});
     }
   });

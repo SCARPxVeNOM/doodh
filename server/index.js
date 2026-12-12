@@ -58,6 +58,8 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
   // Where receipt links point. PUBLIC_URL wins, so a phone outside the house can open them.
   const origin = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   const business = () => privateMember ? dairyName(privateMember) : (process.env.BUSINESS_NAME || 'DairySathi Doodh Seva');
+  // Who a bill or message is from. One dairy's customers must never be sent the server's UPI ID.
+  const sender = () => ({ business: business(), upiId: privateMember ? null : process.env.UPI_ID });
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
   };
@@ -289,9 +291,9 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     const st = statementFor(ctx, month, through);
     if (!st) return { customer: ctx.customer, month, empty: true };
     // The receipt PDF link carries the bill as it is now, so what was sent stays what was sent.
-    const receipt = receiptData(ctx.customer, st, { business: business(), upiId: privateMember ? null : process.env.UPI_ID, today: today() });
+    const receipt = receiptData(ctx.customer, st, { ...sender(), today: today() });
     const receiptUrl = req && !privateMember ? `${origin(req)}/api/r/${encodeReceipt(receipt)}` : null;
-    const text = whatsappText(ctx.customer, st) + (receiptUrl ? `\n\nReceipt (PDF): ${receiptUrl}` : '');
+    const text = whatsappText(ctx.customer, st, sender()) + (receiptUrl ? `\n\nReceipt (PDF): ${receiptUrl}` : '');
     const versions = db.prepare('SELECT version, closing, finalized_by, created_at, snapshot = ? AS matches FROM bills WHERE customer_id=? AND month=? ORDER BY version DESC').all(JSON.stringify(st), id, month);
     return {
       customer: { id, name: ctx.customer.name, phone: ctx.customer.phone },
@@ -390,7 +392,7 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
 
   function pendingWithReminders() {
     return pendingList(db, today()).map((p) => {
-      const text = reminderText(p, p.due, p.lastMonth);
+      const text = reminderText(p, p.due, p.lastMonth, sender());
       return { ...p, reminder: text, waLink: p.phone ? waLink(p.phone, text) : null };
     });
   }

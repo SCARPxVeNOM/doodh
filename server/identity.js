@@ -177,6 +177,10 @@ export function createIdentityStore(db, { now = Date.now, sessionTtlMs = 7 * DAY
         return true;
       });
     },
+    // The SMS service said it did not send this one.
+    releaseCode(phone) {
+      db.prepare('DELETE FROM sms_codes WHERE rowid = (SELECT max(rowid) FROM sms_codes WHERE phone = ?)').run(phone);
+    },
     // People and pending invitations in the caller's own dairy. `key` names one of them for removal.
     family(member) {
       return db.prepare(`SELECT a.id AS key, a.name, a.verified_phone AS phone, m.role, 0 AS pending
@@ -203,10 +207,13 @@ export function createIdentityStore(db, { now = Date.now, sessionTtlMs = 7 * DAY
     removePerson(member, key) {
       write(() => {
         ownerOnly(member);
-        const role = db.prepare('SELECT role FROM memberships WHERE account_id = ? AND business_id = ?').get(key, member.businessId)?.role;
-        if (role === 'owner') fail('OWNER_STAYS', 'Dairy ke maalik ko nahi hata sakte.');
-        db.prepare('DELETE FROM memberships WHERE account_id = ? AND business_id = ?').run(key, member.businessId);
-        db.prepare('DELETE FROM invites WHERE phone = ? AND business_id = ?').run(key, member.businessId);
+        const person = db.prepare(`SELECT m.account_id AS id, m.role FROM memberships m JOIN accounts a ON a.id = m.account_id
+          WHERE m.business_id = ? AND ? IN (a.id, a.verified_phone)`).get(member.businessId, key);
+        if (person?.role === 'owner') fail('OWNER_STAYS', 'Dairy ke maalik ko nahi hata sakte.');
+        // An invited person may have joined after the owner was shown their name, so check both.
+        const removed = db.prepare('DELETE FROM invites WHERE phone = ? AND business_id = ?').run(key, member.businessId).changes
+          + (person ? db.prepare('DELETE FROM memberships WHERE account_id = ?').run(person.id).changes : 0);
+        if (!removed) fail('NOT_FAMILY', 'Yeh vyakti is app mein nahi hain.');
       });
     },
     signOutEverywhere(member) {

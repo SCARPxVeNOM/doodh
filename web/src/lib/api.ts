@@ -18,7 +18,10 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }).catch(() => { throw new NoAnswer(); });
   if (res.status >= 502 && res.status <= 504) throw new NoAnswer();
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => {
+    if (res.ok) throw new NoAnswer(); // the reply was cut off on the way
+    return {};
+  });
   if (res.status === 401 && businessId) window.dispatchEvent(new Event('dairy-session-expired'));
   // Voice routes return structured conflicts the family can resolve in the app.
   if (!res.ok && !(res.status === 409 && !path.startsWith('/api/auth/') && !path.endsWith('/share'))) {

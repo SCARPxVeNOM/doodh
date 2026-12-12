@@ -23,13 +23,14 @@ async function startPrivateService(t) {
   const directory = await mkdtemp(path.join(tmpdir(), 'doodh-private-http-'));
   const dairies = createBusinessDbResolver(directory);
   let now = 1000;
+  const sms = { down: false };
   const identityStore = createIdentityStore(central, { now: () => now, sessionTtlMs: 120_000 });
   const app = createPrivateApp({
     identityStore, rephrase: null, secureCookies: false,
     now: () => now,
     resolveDairy: dairies.resolve,
     phoneVerifier: {
-      async start() {},
+      async start() { if (sms.down) throw Object.assign(new Error('down'), { status: 503 }); },
       async verify(phone, code) { return [firstPhone, secondPhone].includes(phone) && code === '123456'; },
     },
   });
@@ -66,7 +67,7 @@ async function startPrivateService(t) {
     assert.match(cookie, /HttpOnly/i);
     return cookie.split(';')[0];
   }
-  return { request, ok, login, advance(ms) { now += ms; } };
+  return { request, ok, login, sms, advance(ms) { now += ms; } };
 }
 
 test('private HTTP routes require a live phone session, even after revocation or expiry', async (t) => {
@@ -205,4 +206,54 @@ test('with two people of the same name, removal asks which one', async (t) => {
   const stranger = await ok('/parse', owner, { text: 'Mohan ko app se hatao' });
   assert.equal(stranger.ready, false);
   assert.match(stranger.readback, /Mohan ka doodh band karo/);
+});
+
+test('removal finds people by any part or spelling of their name and never guesses', async (t) => {
+  const { ok, login } = await startPrivateService(t);
+  const owner = await login(firstPhone, 'Asha');
+  for (const [name, number] of [['Suresh Kumar', '9876541234'], ['Suresh Sharma', '9776541234'], ['Suresh Verma', '9876549999'], ['Pooja', '9876540000']]) {
+    const { command } = await ok('/parse', owner, { text: `Parivaar mein ${name} ko jodo number ${number}` });
+    await ok('/commit', owner, { command });
+  }
+  const ask = (text) => ok('/parse', owner, { text });
+  const reply = (draft, body) => ok('/answer', owner, { command: draft.command, field: 'person', ...body });
+  assert.match((await ask('पूजा को ऐप से हटाओ')).readback, /^Pooja.*0 0 0 0/);
+  assert.match((await ask('Suresh Verma ko app se hatao')).readback, /^Suresh Verma.*9 9 9 9/);
+  const asked = await ask('Suresh ko app se hatao');
+  assert.equal(asked.questions[0].options.length, 3);
+  assert.match(asked.questions[0].question, /aakhri chaar ank/);
+  assert.equal((await reply(asked, { spoken: '1234' })).ready, false); // two numbers end like this
+  assert.equal((await reply(asked, { spoken: '0000' })).ready, false); // Pooja was not one of the choices
+  for (const body of [{ spoken: 'Verma' }, { spoken: 'नौ नौ नौ नौ' }, { spoken: 'nau nau nau nau' }, { value: '9999' }]) {
+    const chosen = await reply(asked, body);
+    assert.equal(chosen.command.name, 'Suresh Verma', JSON.stringify(body));
+    assert.equal(chosen.ready, true);
+  }
+  const typo = await ask('Suresh Gupta ko app se hatao');
+  assert.equal(typo.ready, false);
+  assert.equal(typo.questions[0].options.length, 3);
+  assert.match((await ask('Mohan ko app se hatao')).readback, /Pooja/);
+});
+
+test('bill and reminder messages carry the dairy\'s own name, never the server\'s UPI ID', async (t) => {
+  const previous = process.env.UPI_ID;
+  process.env.UPI_ID = 'server@upi';
+  t.after(() => { if (previous === undefined) delete process.env.UPI_ID; else process.env.UPI_ID = previous; });
+  const { ok, login } = await startPrivateService(t);
+  const owner = await login(firstPhone, 'Asha');
+  await ok('/customers', owner, { name: 'Ramu', phone: '9876500000', qty: 1, slot: 'morning', start_date: '2026-11-01', rate: 60 });
+  const texts = JSON.stringify([await ok('/bill/1?month=2026-11', owner), await ok('/pending', owner), await ok('/bills?month=2026-11', owner)]).replaceAll('%20', ' ');
+  assert.match(texts, /Dehradun Dairy/);
+  assert.doesNotMatch(texts, /DairySathi Doodh Seva|server(@|%40)upi/);
+});
+
+test('a code the SMS service refused does not use up the day', async (t) => {
+  const { request, advance, sms } = await startPrivateService(t);
+  sms.down = true;
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await request('/auth/code', null, { phone: firstPhone })).status, 503);
+    advance(60_000);
+  }
+  sms.down = false;
+  assert.equal((await request('/auth/code', null, { phone: firstPhone })).status, 200);
 });

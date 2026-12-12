@@ -82,6 +82,9 @@ test('a phone gets five SMS codes in a day, counted across restarts', (t) => {
   const restarted = createIdentityStore(db, { now: () => 1000 });
   assert.equal(restarted.reserveCode(phone), false);
   assert.equal(restarted.reserveCode('+919876543211'), true);
+  restarted.releaseCode(phone);
+  assert.equal(restarted.reserveCode(phone), true);
+  assert.equal(restarted.reserveCode(phone), false);
   setTime(1000 + DAY);
   assert.equal(store.reserveCode(phone), true);
 });
@@ -114,11 +117,11 @@ test('an invitation can be declined, withdrawn or run out, and never crosses dai
   const b = store.signInVerifiedOwner('+919876543211', { name: 'Bina', locality: 'Raipur' }).member;
   const guest = '+919876543212';
   assert.throws(() => store.invite(a, { phone: '+919876543211', name: 'Bina' }), { code: 'PHONE_TAKEN' });
-  store.removePerson(a, b.accountId);
+  assert.throws(() => store.removePerson(a, b.accountId), { code: 'NOT_FAMILY' });
   assert.equal(store.family(b).length, 1);
   store.invite(a, { phone: guest, name: 'Suresh' });
   assert.deepEqual(store.family(a).map((p) => [p.name, p.role, p.pending]), [['Asha', 'owner', 0], ['Suresh', 'operator', 1]]);
-  store.removePerson(b, guest);
+  assert.throws(() => store.removePerson(b, guest), { code: 'NOT_FAMILY' });
   assert.equal(store.family(a).length, 2);
   const offer = store.signInVerifiedPhone(guest);
   store.removePerson(a, guest);
@@ -131,6 +134,18 @@ test('an invitation can be declined, withdrawn or run out, and never crosses dai
   const declined = store.register(store.signInVerifiedPhone(guest).ticket, { name: 'Suresh', locality: 'Raipur' });
   assert.equal(declined.member.role, 'owner');
   assert.equal(store.family(a).length, 1);
+});
+
+test('removing an invited person still works if they joined a moment earlier', (t) => {
+  const { store } = setup(t);
+  const owner = store.signInVerifiedOwner(phone, profile).member;
+  const guest = '+919876543212';
+  store.invite(owner, { phone: guest, name: 'Mohan' });
+  const [pending] = store.family(owner).filter((p) => p.pending);
+  const joined = store.joinInvitedDairy(store.signInVerifiedPhone(guest).ticket);
+  store.removePerson(owner, pending.key);
+  assert.equal(store.resolveSession(joined.token), null);
+  assert.equal(store.family(owner).length, 1);
 });
 
 test('signing out everywhere ends only that person\'s sessions', (t) => {
