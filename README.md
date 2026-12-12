@@ -4,6 +4,8 @@
 A voice-first delivery and billing assistant for small family dairies in India.
 Built for *Build for Bharat*, Round 2, theme **Livelihoods and small business**.
 
+Wave 3 extends the private voice khata with Doodh Bazaar for nearby business buyers and sellers. The [Wave 3 blueprint and implementation plan](docs/wave-3-blueprint.md) tracks the working features and pilot milestones.
+
 A family dairy with 30–50 regular customers runs on a notebook and memory.
 A customer calls to skip three days. Another wants 2 L extra for a function.
 Someone says the milk left outside went missing. At month end, one person rebuilds
@@ -38,7 +40,7 @@ Open **http://localhost:3000**. No API keys and no `.env` file needed. Demo cust
 For voice, use **Chrome or Edge** (they include the browser's speech recognition). In
 other browsers, type in the box instead, or dictate into it with Wispr Flow.
 
-Without Docker (Node 22.13+):
+Run locally with Node 24:
 
 ```bash
 npm install
@@ -48,12 +50,39 @@ npm start          # serves API + UI on :3000
 
 For UI work, run `npm run dev` and `npm run dev:web` together (Vite on :5173 proxies `/api`). Tests: `npm test`.
 
+### Production with Node 24
+
+Run one long-lived Node process behind an HTTPS reverse proxy. Give it a persistent directory outside the release checkout for the identity database and each dairy's SQLite khata. Use the same directory across app restarts and releases. Route the frontend, API and receipt links through the same public domain.
+
+```sh
+npm ci --include=dev
+npm run build
+node --env-file=/etc/doodh/production.env server/index.js
+```
+
+Have the host's service manager run the last command with the release directory as its working directory. Keep the env file readable only by the service account and administrators. The proxy should preserve the public host, set the forwarded protocol to HTTPS, and be the only public entry point. Keep the app port private and use `/api/health` for the service health check.
+
+```dotenv
+NODE_ENV=production
+PORT=3000
+PRIVATE_MODE=true
+PRIVATE_DATA_DIR=/var/lib/doodh
+PUBLIC_URL=https://doodh.example.com
+SEED_DEMO=false
+DEMO_TOOLS=false
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_VERIFY_SERVICE_SID=
+```
+
+Replace the sample domain and fill in the Twilio Verify credentials in the host's environment file. The service account needs write access to `PRIVATE_DATA_DIR`. Before onboarding real customers, use two test phones to check SMS sign-in, isolated khatas, and receipt sharing and revocation. Set up SQLite-consistent backups of all databases in the private data directory and rehearse a restore. If an existing dairy needs to bring its data, rehearse the offline adoption described in [the Wave 3 implementation plan](docs/wave-3-implementation.md) using a copy first.
+
 ### The live link (Vercel)
 
 https://dairysathi.vercel.app runs this same code: the built UI from Vercel's CDN and the Express
 app as one serverless function (`api/index.js`, `vercel.json`). Because it is served over https, the
 mic also works on phones. Two differences from Docker:
-- **Demo data:** Vercel functions have no lasting disk, so each running copy keeps its own demo data in `/tmp`, loaded fresh when it starts. Changes you make there can disappear after a while. For a family's real use, run the Docker container, whose data volume keeps everything.
+- **Demo data:** Vercel functions keep their data in temporary storage. Use the production Node setup above for a dairy's persistent khata.
 - **Sarvam AI is on** at the live link: the key is stored as a hidden secret in the Vercel project's environment variables, never in the code. At most 200 Sarvam calls a day per running copy (`AI_DAILY_LIMIT`). A copy run without the key, like a fresh `docker compose up`, falls back to the rules and shows the "key not set" notice.
 
 Deploy your own copy: `npx vercel deploy --prod` from this folder. `.vercelignore` keeps `.env` and `keys.txt` out of the upload.
@@ -190,7 +219,8 @@ See `.env.example`.
 |---|---|
 | `BUSINESS_NAME`, `UPI_ID` | Shown on bills, receipts and WhatsApp messages |
 | `PUBLIC_URL` | The address customers' phones can open, used in receipt links (e.g. `https://dairy.example.in`). Empty: the address the app was opened on |
-| `SEED_DEMO` | Load demo customers on first start (default `true`) |
+| `SEED_DEMO` | Load demo customers on first start (default `false`) |
+| `DEMO_TOOLS` | Expose demo-data and user-testing reset controls. Off by default on persistent installs. The disposable Vercel demo enables these by default. |
 | `DEMO_TODAY` | Pin "today" (YYYY-MM-DD) for a repeatable demo |
 | `SARVAM_API_KEY` | Turns on the Sarvam AI backup (below). Empty: rules only, and the app shows "Sarvam AI key set nahi hai" |
 | `AI_DAILY_LIMIT` | Most Sarvam calls per day (default 200), so a public link cannot use up the credits |

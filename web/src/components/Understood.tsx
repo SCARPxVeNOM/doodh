@@ -23,6 +23,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   payment: { label: 'Payment mila', icon: Wallet },
   add_customer: { label: 'Naya grahak', icon: UserPlus },
   bill: { label: 'Bill', icon: ReceiptText },
+  finalize_bill: { label: 'Bill final karna', icon: ReceiptText },
   bill_all: { label: 'Sabka hisaab', icon: ReceiptText },
   query_pending: { label: 'Kiska paisa baaki hai', icon: IndianRupee },
   query_delivery: { label: 'Delivery', icon: Truck },
@@ -49,6 +50,7 @@ const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
 
 // The confirm button says what will happen. On a cancel card a plain "Cancel" next to it would be ambiguous.
 const SAVE_LABEL: Partial<Record<Intent, string>> = {
+  finalize_bill: 'Haan, bill final kariye',
   cancel: 'Haan, cancel kariye', undo_last: 'Haan, wapas lo', stop: 'Haan, doodh band kariye', restart: 'Haan, phir shuru kariye', fix_payment: 'Haan, theek kariye', update_customer: 'Haan, badal dijiye',
 };
 
@@ -238,7 +240,7 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
           <Button variant="outline" onClick={() => onOpenDelivery(p.delivery!.date)}><Truck />Poori list kholiye</Button>
         )}
         {c.intent === 'bill' && p.bill && !p.bill.empty && (
-          <ReceiptButtons customerId={p.bill.customer.id} month={p.bill.month} name={p.bill.customer.name}
+          <ReceiptButtons versions={p.bill.versions} customerId={p.bill.customer.id} month={p.bill.month} name={p.bill.customer.name}
             waLink={p.bill.customer.phone ? p.bill.waLink : null} receiptUrl={p.bill.receiptUrl} receiptFile={p.bill.receiptFile} />
         )}
         {mb && !sending && mb.list.some((r) => r.waLink) && (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Check, CircleSlash, FileText, PhoneOff, Send, Share2, SkipForward } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, privateBusinessActive } from '../lib/api';
 import { fmtMonth, rs } from '../lib/format';
 import type { MonthBillRow, MonthBills } from '../lib/types';
 
@@ -16,19 +16,62 @@ const canShareFiles = () => {
 };
 
 async function sharePdf(url: string, file: string, title: string) {
-  const blob = await (await fetch(new URL(url, location.href).pathname)).blob();
+  const response = await fetch(new URL(url, location.href).pathname, { cache: 'no-store' });
+  if (!response.ok) throw new Error('Receipt nahi mil paayi.');
+  const blob = await response.blob();
   await navigator.share({ files: [new File([blob], file, { type: 'application/pdf' })], title });
 }
 
 interface ButtonsProps {
   customerId: number; month: string; name: string;
   waLink: string | null; receiptUrl?: string | null; receiptFile?: string;
+  versions?: { version: number }[];
   onSent?: () => void;
   size?: 'sm' | 'default';
 }
 
 /* One customer's receipt: WhatsApp with the PDF link, the PDF itself, and the phone's share sheet. */
-export function ReceiptButtons({ customerId, month, name, waLink, receiptUrl, receiptFile, onSent, size = 'default' }: ButtonsProps) {
+export function ReceiptButtons(props: ButtonsProps) {
+  if (!privateBusinessActive()) return <ReceiptLinks {...props} />;
+  if (!props.versions?.length) return <span className="muted small">PDF link ke liye pehle bill final kariye.</span>;
+  return <PrivateReceipt key={`${props.customerId}-${props.month}-${props.versions[0].version}`} {...props} versions={props.versions} />;
+}
+
+function PrivateReceipt(props: ButtonsProps & { versions: { version: number }[] }) {
+  const [version, setVersion] = useState(props.versions[0].version);
+  return <>
+    <label>Final bill <select value={version} onChange={event => setVersion(Number(event.target.value))}>
+      {props.versions.map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}
+    </select></label>
+    <ShareVersion key={version} {...props} version={version} />
+  </>;
+}
+
+function ShareVersion(props: ButtonsProps & { version: number }) {
+  const [link, setLink] = useState<{ receiptUrl: string; waLink: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function update(method: 'POST' | 'DELETE') {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api<{ receiptUrl: string; waLink: string | null }>(`/api/bill/${props.customerId}/share`, {
+        method, body: { month: props.month, version: props.version },
+      });
+      setLink(method === 'POST' ? result : null);
+      if (method === 'DELETE') setMessage('Is version ke share kiye hue link band hain.');
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Phir koshish karein.'); }
+    finally { setBusy(false); }
+  }
+  return <>
+    {link ? <ReceiptLinks {...props} {...link} /> :
+      <Button variant="outline" disabled={busy} onClick={() => update('POST')}><Share2 />Receipt link banaiye</Button>}
+    <Button variant="ghost" disabled={busy} onClick={() => update('DELETE')}>Is version ke link band karein</Button>
+    {message && <span role="status">{message}</span>}
+  </>;
+}
+
+function ReceiptLinks({ customerId, month, name, waLink, receiptUrl, receiptFile, onSent, size = 'default' }: ButtonsProps) {
   const [shareable] = useState(canShareFiles);
   const sent = () => { markSent(customerId, month); onSent?.(); };
   return (

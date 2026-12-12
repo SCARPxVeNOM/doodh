@@ -45,9 +45,9 @@ export default function Log({ meta, tick, notify, refresh }: Shared) {
           <h1 className="page-title">Family log</h1>
           <p className="page-sub">Har confirm ki hui entry: kisne, kab, kya. Kuch mitaya nahi jaata.</p>
         </div>
-        <Button variant={armed ? 'destructive' : 'outline'} size="sm" onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</Button>
+        {meta.demoTools && <Button variant={armed ? 'destructive' : 'outline'} size="sm" onClick={reset}>{armed ? 'Pakka? Sab data reset hoga' : 'Demo data reset'}</Button>}
       </div>
-      <TestStats tick={tick} notify={notify} />
+      <TestStats tick={tick} notify={notify} demoTools={meta.demoTools} />
       {days.map(({ day, items }) => (
         <section key={day} className="log-day">
           <h2 className="log-date">{label(day)}<span>{items.length} {items.length === 1 ? 'entry' : 'entries'}</span></h2>

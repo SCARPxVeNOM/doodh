@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { adoptDairy } from '../scripts/adopt-dairy.js';
+import { openDb } from '../server/db.js';
+import { createIdentityStore } from '../server/identity.js';
+import { loadCustomerContext, statementFor } from '../server/ledger.js';
+
+test('founding dairy adoption preserves balances and snapshots and protects diverged data', t => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'khata-adoption-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'old.db');
+  const db = openDb(source);
+  db.exec(`INSERT INTO customers (id,name,start_date) VALUES(7,'Ramu','2026-08-30');
+    INSERT INTO schedules (customer_id,qty,slot,effective_from) VALUES(7,1,'morning','2026-08-30');
+    INSERT INTO rates (customer_id,rate,effective_from) VALUES(7,60,'2026-08-30');
+    INSERT INTO payments (customer_id,date,amount,mode) VALUES(7,'2026-09-10',500,'cash');
+    INSERT INTO bills (customer_id,month,version,closing,snapshot) VALUES(7,'2026-08',1,120,'{"closing":120}');`);
+  db.close();
+  const identityFile = path.join(dir, 'identity.db');
+  const identities = new DatabaseSync(identityFile);
+  const { member } = createIdentityStore(identities).signInVerifiedOwner('+919876543210', { name: 'Owner', locality: 'Town' });
+  identities.close();
+  const options = { source, identityFile, backupFile: path.join(dir, 'backup.db'), directory: path.join(dir, 'private'),
+    businessId: member.businessId, months: ['2026-08', '2026-09'] };
+  const report = adoptDairy(options);
+  assert.equal(report.installed, true);
+  assert.equal(report.customersChecked, 1);
+  assert.equal(adoptDairy(options).installed, false);
+  const restored = openDb(report.target);
+  const ctx = loadCustomerContext(restored, 7);
+  assert.equal(statementFor(ctx, '2026-08', '2026-08-31').closing, 120);
+  assert.equal(statementFor(ctx, '2026-09', '2026-09-30').closing, 1420);
+  assert.equal(restored.prepare('SELECT snapshot FROM bills').get().snapshot, '{"closing":120}');
+  restored.exec("UPDATE customers SET name='New name' WHERE id=7");
+  restored.close();
+  assert.throws(() => adoptDairy(options), /refusing to replace/);
+  const check = new DatabaseSync(report.target, { readOnly: true });
+  assert.equal(check.prepare('SELECT name FROM customers').get().name, 'New name');
+  check.close();
+});

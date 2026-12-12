@@ -1,18 +1,12 @@
 // The Sarvam AI backup covers every database action: add, read, change, cancel and take back.
 // Sarvam is a stand-in here (no key, no network, no cost); what it returns is a line the rules read.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
-const { parseCommand } = await import('../server/parser.js');
-const { createRephraser, FORMS } = await import('../server/ai.js');
+import { useTestDairy } from './helpers/test-dairy.js';
+import { parseCommand } from '../server/parser.js';
+import { createRephraser, FORMS } from '../server/ai.js';
 
-let db;
-let server;
-let base;
 const calls = [];
 // What a person might say that the rules do not follow (another language, or no clear customer),
 // and the plain line Sarvam would give back.
@@ -65,8 +59,11 @@ const client = {
   } },
 };
 
+const dairy = useTestDairy({ rephrase: createRephraser({ client }) });
+const { db } = dairy;
+
 const post = async (path, body, who = 'Maa') => {
-  const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
+  const r = await fetch(dairy.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
 };
 const one = (sql, ...a) => db.prepare(sql).get(...a);
@@ -86,15 +83,6 @@ async function say(text, answers = {}, { save = true, who = 'Maa' } = {}) {
   if (!save || p.readOnly) return { p };
   return { p, out: await post('/api/commit', { command: p.command }, who) };
 }
-
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db, { rephrase: createRephraser({ client }) }).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
 
 test('every form Sarvam may answer with is one the rules read as the right action', () => {
   const customers = db.prepare('SELECT id, name FROM customers WHERE active=1').all();

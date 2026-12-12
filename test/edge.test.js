@@ -1,14 +1,15 @@
 // Edge cases found by testing the way people actually talk, and by sending the server bad requests.
 // Each one was a real bug: a wrong amount, a wrong date, or a save that should never have happened.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCommand } from '../server/parser.js';
 import { yesNo } from '../web/src/lib/yesno.ts';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
+import { useTestDairy } from './helpers/test-dairy.js';
+import { createApp } from '../server/index.js';
+
+const dairy = useTestDairy();
+const { db } = dairy;
 
 const names = ['Ramesh Kumar', 'Suresh Yadav', 'Amit Sharma', 'Sunita Devi', 'Rakesh Gupta', 'Meena Verma', 'Pooja Singh', 'Deepak Joshi', 'Kavita Mishra', 'Harish Patel'];
 const customers = names.map((name, i) => ({ id: i + 1, name }));
@@ -67,17 +68,7 @@ test('"Sahi hai?" — only a real yes saves', () => {
   for (const t of ['Ramesh ko parso se band karna hai', 'shaam ko dena hai', 'haan lekin parso se', 'November']) assert.equal(yesNo(t), null, t);
 });
 
-let server; let base; let db;
-const post = async (path, body) => { const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': 'Maa' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
-
+const post = async (path, body) => { const r = await fetch(dairy.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': 'Maa' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
 test('the server re-checks every command before saving it', async () => {
   const R = { id: 1, name: 'Ramesh Kumar' };
   const bad = [
@@ -107,7 +98,7 @@ test('"skip hata do" takes the stop back; "aadha litre kam" works from the usual
   assert.equal((await post('/api/commit', { command: p1.command })).ok, true);
   p1 = await post('/api/parse', { text: 'Ramesh ka kal wala skip cancel karo' });
   assert.equal((await post('/api/commit', { command: p1.command })).ok, true);
-  const list = await (await fetch(`${base}/api/delivery?date=2026-11-29`)).json();
+  const list = await (await fetch(`${dairy.base}/api/delivery?date=2026-11-29`)).json();
   assert.ok(list.morning.some((i) => i.name === 'Ramesh Kumar'), 'Ramesh is back on the list');
 
   const less = await post('/api/parse', { text: 'Suresh ko parso aadha litre kam dena' });

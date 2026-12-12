@@ -5,7 +5,7 @@
 // after later entries, and it opens from any server copy (the demo host runs several).
 import zlib from 'node:zlib';
 import { billLines } from './bill.js';
-import { fmtDate, fmtMonth, fmtSpan } from './dates.js';
+import { fmtDate, fmtMonth, fmtSpan, monthEnd } from './dates.js';
 
 const MAX_TOKEN = 6000;
 
@@ -137,7 +137,7 @@ export function receiptPdf(r) {
   if (r.p) text(r.p, X, 138, { size: 9.5, color: C.ink2 });
   text('Mahina', R, 104, { size: 8.5, color: C.ink2, align: 'right' });
   text(fmtMonth(r.m), R, 122, { size: 12, bold: true, align: 'right' });
-  text(`${fmtSpan(r.f, r.t)}${r.t < monthEndOf(r.m) ? ' (ab tak)' : ''}`, R, 138, { size: 9.5, color: C.ink2, align: 'right' });
+  text(`${fmtSpan(r.f, r.t)}${r.t < monthEnd(r.m) ? ' (ab tak)' : ''}`, R, 138, { size: 9.5, color: C.ink2, align: 'right' });
 
   // The bill, written on a ruled khata page
   const top0 = 166;
@@ -169,11 +169,6 @@ export function receiptPdf(r) {
   text(`${fmtDate(r.d)} ${r.d.slice(0, 4)} ko banaya gaya. Hisaab har din ki entry se juda hai.`, X, H - 28, { size: 8, color: C.ink2 });
 
   return pdfFile(ops.join('\n'), W, H, `Receipt ${pdfSafe(r.n)} ${fmtMonth(r.m)}`);
-}
-
-function monthEndOf(m) {
-  const [yy, mm] = m.split('-').map(Number);
-  return new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
 }
 
 function pdfFile(content, W, H, title) {

@@ -7,6 +7,26 @@ const customers = [{ id: 1, name: 'Ramesh Kumar' }, { id: 2, name: 'Suresh Yadav
 const today = '2026-11-28';
 const p = (t) => parseCommand(t, { customers, today });
 
+test('explicit statement periods agree across spoken household lookups, batch reviews and finalization', () => {
+  const context = { customers, today: '2027-01-04' };
+  for (const [period, month] of [
+    ['December 2025', '2025-12'], ['is mahine', '2027-01'],
+    ['isi mahine', '2027-01'], ['yeh mahina', '2027-01'],
+    ['pichhle mahine', '2026-12'], ['agle mahine', '2027-02'],
+  ]) {
+    for (const [text, intent] of [
+      [`Ramesh ka ${period} ka bill`, 'bill'],
+      [`Sabka ${period} ka hisaab`, 'bill_all'],
+      [`Ramesh ka ${period} ka bill final karo`, 'finalize_bill'],
+    ]) {
+      const cmd = parseCommand(text, context);
+      assert.deepEqual([cmd.intent, cmd.month], [intent, month], text);
+    }
+  }
+  assert.equal(parseCommand('Ramesh ka bill', context).month, '2026-12');
+  assert.equal(p('Ramesh ka beete mahine ka bill').month, '2026-10');
+});
+
 test('transliterates Devanagari with schwa deletion', () => {
   assert.equal(transliterate('रमेश'), 'ramesh');
   assert.equal(transliterate('दूध'), 'doodh');

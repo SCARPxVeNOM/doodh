@@ -73,6 +73,58 @@ export function dayPlan(ctx, date) {
   };
 }
 
+function missingRegularLitres(plan) {
+  return plan.notReceived ? Math.min(plan.qty, plan.notReceived.qty ?? plan.qty) : 0;
+}
+
+// Regular deliveries are assumed unless the owner records an exception. A skip
+// cancels the scheduled milk; a separately recorded extra is still delivered.
+export function deliveredLitres(plan) {
+  const regular = plan.skip ? 0 : plan.qty - missingRegularLitres(plan);
+  return litres(regular + plan.extras.reduce((total, extra) => total + extra.qty, 0));
+}
+
+// A replacement litre reverses the original skip credit, even after a rate change.
+function settleSkippedMilk(plan, skipLots) {
+  const { date, qty, rate } = plan;
+  if (plan.skip && qty > 0) skipLots.push({ date, rate, remaining: qty });
+  const entries = [];
+  const warnings = [];
+  for (const extra of plan.extras) {
+    if (extra.purpose !== 'compensation') continue;
+    let need = extra.qty;
+    const matched = [];
+    for (const lot of skipLots) {
+      if (need <= 0) break;
+      if (lot.remaining <= 0 || lot.date >= date) continue;
+      const take = Math.min(lot.remaining, need);
+      lot.remaining = litres(lot.remaining - take);
+      need = litres(need - take);
+      matched.push({ skipDate: lot.date, qty: take, rate: lot.rate, amount: round2(take * lot.rate) });
+    }
+    if (need > 0) warnings.push(`Compensation on ${date} is ${need} L more than the skipped milk available; that part is not billed.`);
+    entries.push({ date, qty: extra.qty, matched, reversal: round2(matched.reduce((s, x) => s + x.amount, 0)) });
+  }
+  return { entries, warnings };
+}
+
+// The lot pool depends only on exception dates. A short report can recover an
+// older credit without rebuilding every monthly bill since the customer joined.
+export function compensationChargeForRange(ctx, from, to) {
+  const skipLots = [];
+  let amount = 0;
+  for (const date of [...ctx.byDate.keys()].sort()) {
+    if (date > to) break;
+    const events = ctx.byDate.get(date);
+    if (!events.some((e) => e.type === 'skip' || (e.type === 'extra' && e.purpose === 'compensation'))) continue;
+    const plan = dayPlan(ctx, date);
+    if (plan?.rate == null) continue;
+    const { entries } = settleSkippedMilk(plan, skipLots);
+    if (date >= from) amount += entries.reduce((s, x) => s + x.reversal, 0);
+  }
+  return round2(amount);
+}
+
 // Compute statements month by month from the customer's start up to `throughDate`.
 // Opening balances chain from the previous month, so carry-forward is automatic.
 export function computeLedger(ctx, throughDate) {
@@ -98,10 +150,12 @@ function statementForRange(ctx, month, from, to, opening, skipLots) {
   const compensations = [];
   const notReceived = [];
   const warnings = [];
+  let totalDelivered = 0;
 
   for (const date of eachDay(from, to)) {
     const p = dayPlan(ctx, date);
     if (!p) continue;
+    totalDelivered += deliveredLitres(p);
     const rate = p.rate;
     if (rate == null) {
       warnings.push(`No rate set on ${date}; that day is not billed.`);
@@ -119,31 +173,20 @@ function statementForRange(ctx, month, from, to, opening, skipLots) {
 
     if (p.skip && p.qty > 0) {
       skips.push({ date, qty: p.qty, rate, amount: round2(p.qty * rate) });
-      skipLots.push({ date, rate, remaining: p.qty });
     } else if (p.notReceived && p.qty > 0) {
-      const q = p.notReceived.qty ?? p.qty;
+      const q = missingRegularLitres(p);
       notReceived.push({ date, qty: q, rate, amount: round2(q * rate) });
     }
 
     for (const e of p.extras) {
       if (e.purpose === 'paid') {
         paidExtras.push({ date, qty: e.qty, rate, amount: round2(e.qty * rate) });
-      } else if (e.purpose === 'compensation') {
-        // Match against the oldest skipped litres first. Each matched litre reverses
-        // the credit at the rate it was credited, so the customer is never paid twice.
-        let need = e.qty;
-        const matched = [];
-        for (const lot of skipLots) {
-          if (need <= 0) break;
-          if (lot.remaining <= 0 || lot.date >= date) continue;
-          const take = Math.min(lot.remaining, need);
-          lot.remaining = litres(lot.remaining - take);
-          need = litres(need - take);
-          matched.push({ skipDate: lot.date, qty: take, rate: lot.rate, amount: round2(take * lot.rate) });
-        }
-        if (need > 0) warnings.push(`Compensation on ${date} is ${need} L more than the skipped milk available; that part is not billed.`);
-        compensations.push({ date, qty: e.qty, matched, reversal: round2(matched.reduce((s, x) => s + x.amount, 0)) });
       }
+    }
+    if (p.skip || p.extras.length) {
+      const settled = settleSkippedMilk(p, skipLots);
+      compensations.push(...settled.entries);
+      warnings.push(...settled.warnings);
     }
   }
 
@@ -170,10 +213,7 @@ function statementForRange(ctx, month, from, to, opening, skipLots) {
     month, from, to, opening: round2(opening),
     regular, paidExtras, skips, compensations, notReceived, payments,
     totals, monthCharges, payable, closing, warnings,
-    litresDelivered: litres(regular.reduce((s, g) => s + g.litres, 0)
-      - skips.reduce((s, x) => s + x.qty, 0)
-      + paidExtras.reduce((s, x) => s + x.qty, 0)
-      + compensations.reduce((s, x) => s + x.qty, 0)),
+    litresDelivered: litres(totalDelivered),
   };
 }
 

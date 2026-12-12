@@ -1,33 +1,21 @@
 // A new customer in one sentence, everyone's hisaab by voice, and receipt PDFs to send on WhatsApp.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
-const { parseCommand } = await import('../server/parser.js');
-const { decodeReceipt, encodeReceipt } = await import('../server/receipt.js');
+import { useTestDairy } from './helpers/test-dairy.js';
+import { parseCommand } from '../server/parser.js';
+import { decodeReceipt, encodeReceipt } from '../server/receipt.js';
 
-let server;
-let base;
-let db;
+const dairy = useTestDairy({ rephrase: null });
+const { db } = dairy;
+
 const post = async (path, body, who = 'Maa') => {
-  const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
+  const r = await fetch(dairy.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
 };
-const get = async (path) => (await fetch(base + path)).json();
+const get = async (path) => (await fetch(dairy.base + path)).json();
 const customers = () => db.prepare('SELECT id, name FROM customers WHERE active=1').all();
 const parse = (t) => parseCommand(t, { customers: customers(), today: '2026-11-28' });
-
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db, { rephrase: null }).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
 
 test('a new customer in one sentence: name, litres, time and rate, any order and spelling', () => {
   const cases = [
@@ -111,7 +99,7 @@ test('receipt link: a PDF of the bill as sent, on WhatsApp with the bill text', 
   assert.equal(sent.c, row.closing);
   assert.deepEqual(decodeReceipt(encodeReceipt({ ...sent, v: 1 })).l, sent.l);
 
-  for (const bad of ['garbage', 'x'.repeat(7000), '%2e%2e%2fetc']) assert.equal((await fetch(`${base}/api/r/${bad}`)).status, 404, bad);
+  for (const bad of ['garbage', 'x'.repeat(7000), '%2e%2e%2fetc']) assert.equal((await fetch(`${dairy.base}/api/r/${bad}`)).status, 404, bad);
 });
 
 test('a sent receipt is written in the family log and marked on the month list', async () => {
@@ -140,4 +128,52 @@ test('money words: "500 aaye", "bill ka 500 diya" are payments; "rate kitna hai"
   const extra = parse('Deepak ke yahan mehmaan aaye hain kal 2 litre zyada dena');
   assert.equal(extra.intent, 'extra');
   assert.deepEqual(extra.dates, ['2026-11-29'], '"aaye hain" is not past tense');
+});
+
+test('spoken delivery corrections agree with the calendar, month-end bill, receipt and home totals', async () => {
+  const before = await get('/api/summary');
+  const added = await post('/api/customers', { name: 'Leela', qty: 1, slot: 'morning', rate: 60, start_date: '2026-10-30' });
+  assert.equal(added.ok, true);
+  const id = added.customerId;
+  for (const text of [
+    'Leela ko 30 October ko aadha litre doodh nahi mila',
+    'Leela ko 30 October ko paav litre extra paid diya',
+    'Leela ko 31 October doodh mat dena',
+    'Leela ka rate 1 November se 70 rupaye litre kar do',
+    'Leela ko 2 November ko 1 litre compensation diya',
+    'Leela ko aaj 0.125 litre doodh nahi mila',
+  ]) {
+    const preview = await post('/api/parse', { text });
+    assert.equal(preview.ready, true, text);
+    const saved = await post('/api/commit', { command: preview.command });
+    assert.equal(saved.ok, true, text);
+  }
+
+  const october = await get(`/api/bill/${id}?month=2026-10`);
+  assert.equal(october.statement.litresDelivered, 0.75);
+  assert.equal(october.statement.closing, 45);
+  assert.equal((await post(`/api/bill/${id}/finalize`, { month: '2026-10' })).ok, true);
+  assert.equal(decodeReceipt(october.receiptUrl.split('/api/r/')[1]).c, 45);
+
+  const november = await get(`/api/bill/${id}?month=2026-11`);
+  const billList = await get('/api/bills?month=2026-11');
+  const calendar = await get(`/api/customers/${id}/calendar?month=2026-11`);
+  const spoken = await post('/api/parse', { text: 'Leela ko is mahine kitna doodh diya?' });
+  const summary = await get('/api/summary');
+  // 28 daily litres, one litre made up, and 125 mL missing on the 28th.
+  const actual = 28.875;
+  assert.equal(november.statement.litresDelivered, actual);
+  assert.equal(billList.list.find((row) => row.id === id).litres, actual);
+  assert.equal(calendar.days.filter((d) => d.date <= calendar.today).reduce((s, d) => s + d.litres, 0), actual);
+  assert.equal(spoken.sales.litres, actual);
+  assert.match(spoken.readback, /28\.875 litre/);
+  assert.equal(summary.month.litres - before.month.litres, actual);
+  assert.equal(summary.milk.today - before.milk.today, 0.875);
+
+  // The replacement reverses October's 60-rupee credit, after November's rate rose to 70.
+  assert.equal(november.statement.totals.compensationReversals, 60);
+  assert.equal(spoken.sales.amount, 2011.25);
+  assert.equal(november.statement.monthCharges, spoken.sales.amount);
+  assert.equal(november.statement.opening, 45);
+  assert.equal(november.statement.closing, 2056.25);
 });

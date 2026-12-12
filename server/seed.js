@@ -1,6 +1,6 @@
 // Demo data so the app is useful the moment `docker compose up` finishes.
 // All dates are relative to "today" so the demo always has a last month to bill.
-import { openDb, resetDb, tx } from './db.js';
+import { openDb, resetDb, tx, audit } from './db.js';
 import { addDays, monthOf, prevMonth, todayIST } from './dates.js';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,7 @@ const CUSTOMERS = [
   ['Harish Patel', '9876500010', 0.5, 'morning', 55],
 ];
 
-export function seedDemo(db, today = todayIST()) {
+export function seedDemo(db, today = todayIST(), { reset = false, actor } = {}) {
   const cur = monthOf(today);
   const last = prevMonth(cur);
   const start = `${last}-01`;
@@ -27,6 +27,7 @@ export function seedDemo(db, today = todayIST()) {
   const curDay = (n) => d(cur, Math.min(n, Math.max(1, day - 1)));
 
   tx(db, () => {
+    if (reset) resetDb(db);
     const ids = {};
     for (const [name, phone, qty, slot, rate] of CUSTOMERS) {
       const r = db.prepare('INSERT INTO customers (name, phone, start_date, created_by) VALUES (?,?,?,?)').run(name, phone, start, 'Seed');
@@ -69,13 +70,13 @@ export function seedDemo(db, today = todayIST()) {
     pay.run(ids.Kavita, curDay(7), 1000, 'upi', 'Kavita ne 1000 UPI kiye', 'Bhai');
 
     db.prepare("INSERT INTO audit (actor, action, detail) VALUES ('Seed', 'seed', ?)").run(JSON.stringify({ text: `Demo data loaded for ${last} and ${cur}` }));
+    if (reset && actor) audit(db, actor, 'demo_reset', null, { text: 'Demo data reset' });
   });
 }
 
 // `npm run seed` → wipe and reload demo data.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const db = openDb();
-  if (process.argv.includes('--reset')) resetDb(db);
-  seedDemo(db);
+  seedDemo(db, todayIST(), { reset: process.argv.includes('--reset') });
   console.log('Demo data loaded.');
 }

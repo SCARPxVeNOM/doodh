@@ -110,6 +110,17 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
 CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
+
+-- The two phones following this khata see a new revision only after a commit.
+CREATE TABLE IF NOT EXISTS khata_revision (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  revision INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO khata_revision(id) VALUES (1);
+CREATE TRIGGER IF NOT EXISTS khata_revision_after_audit AFTER INSERT ON audit
+BEGIN
+  UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;
+END;
 `;
 
 export function openDb(file = process.env.DB_PATH || './data/dairysathi.db') {
@@ -148,19 +159,14 @@ export function tx(db, fn) {
   }
 }
 
-// Bumped on every write; clients poll it so both family phones stay in sync.
-let version = Date.now();
-export const bumpVersion = () => (version = Math.max(Date.now(), version + 1));
-export const getVersion = () => version;
+export const getVersion = (db) => db.prepare('SELECT revision FROM khata_revision WHERE id = 1').get().revision;
 
 export function audit(db, actor, action, customerId, detail) {
   const r = db.prepare('INSERT INTO audit (actor, action, customer_id, detail) VALUES (?,?,?,?)')
     .run(actor || null, action, customerId ?? null, typeof detail === 'string' ? detail : JSON.stringify(detail));
-  bumpVersion();
   return Number(r.lastInsertRowid);
 }
 
 export function resetDb(db) {
-  db.exec("DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name != 'tasks';");
-  bumpVersion();
+  db.exec("DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
 }

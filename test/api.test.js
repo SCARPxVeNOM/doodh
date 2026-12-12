@@ -1,31 +1,19 @@
 // End-to-end checks through the HTTP API, on an in-memory database with demo data.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
+import { useTestDairy } from './helpers/test-dairy.js';
 
-let server;
-let base;
+const dairy = useTestDairy({ demoTools: true });
+
 const call = async (path, body) => {
-  const res = await fetch(base + path, body === undefined ? {} : {
+  const res = await fetch(dairy.base + path, body === undefined ? {} : {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': 'Maa' }, body: JSON.stringify(body),
   });
   return { status: res.status, data: await res.json() };
 };
 const say = async (text) => (await call('/api/parse', { text })).data;
 const idOf = async (name) => (await call('/api/customers')).data.find((c) => c.name.startsWith(name)).id;
-
-before(async () => {
-  const db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
 
 test('a saved skip can be undone in one call, and the bill returns to what it was', async () => {
   const id = await idOf('Amit');

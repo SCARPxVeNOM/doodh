@@ -4,7 +4,7 @@ export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
   | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
-  | 'query_customers' | 'query_list' | 'ask_ai';
+  | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill';
 
 export interface Command {
   text?: string;
@@ -26,6 +26,7 @@ export interface Command {
   all?: boolean;
   delivered?: boolean;
   month?: string;
+  billToken?: string;
   from?: string;
   to?: string;
   period?: string | null;
@@ -126,6 +127,7 @@ export interface SalesReport { from: string; to: string; rows: SalesRow[]; litre
 
 export interface CommitResult {
   ok: boolean; message?: string; error?: string; conflicts?: Conflict[];
+  preview?: Preview;
   /** The save's entry in the family log: "Wapas lo" takes back exactly what it did. */
   undo?: { audit?: number; events: number[]; payments: number[] };
 }
@@ -184,7 +186,7 @@ export interface Summary {
 }
 
 export interface AiInfo { enabled: boolean; provider: string; model: string | null }
-export interface Meta { today: string; version: number; business: string; ai?: AiInfo }
+export interface Meta { today: string; version: number; business: string; demoTools: boolean; ai?: AiInfo }
 
 export interface TaskRow {
   id: number; at: string; actor?: string; intent: Intent; outcome: 'saved' | 'answered' | 'cancelled';

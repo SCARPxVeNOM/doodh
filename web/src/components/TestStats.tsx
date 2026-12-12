@@ -6,7 +6,7 @@ import { KIND } from './Understood';
 
 // User-testing counts: did people finish by voice alone, and how long did it take?
 // Filled automatically from the Bolo tab; kept when demo data is reset.
-export function TestStats({ tick, notify }: { tick: number; notify: (t: string, tone?: 'ok' | 'error') => void }) {
+export function TestStats({ tick, notify, demoTools }: { tick: number; notify: (t: string, tone?: 'ok' | 'error') => void; demoTools: boolean }) {
   const [s, setS] = useState<TaskSummary | null>(null);
   const [armed, setArmed] = useState(false);
   const [again, setAgain] = useState(0);
@@ -28,10 +28,10 @@ export function TestStats({ tick, notify }: { tick: number; notify: (t: string, 
         <div>
           <h2 id="trial-title" className="h2">Bolkar kitna kaam hua</h2>
           <p className="muted small">
-            Bolo tab ka har kaam yahan ginta hai, user testing ke liye.{s.total > 0 && ` ${s.testers} ${s.testers === 1 ? 'vyakti' : 'log'}, ${s.total} kaam.`} Demo reset se yeh nahi mitta.
+            Bolo tab ka har kaam yahan ginta hai, user testing ke liye.{s.total > 0 && ` ${s.testers} ${s.testers === 1 ? 'vyakti' : 'log'}, ${s.total} kaam.`}{demoTools && ' Demo reset se yeh nahi mitta.'}
           </p>
         </div>
-        {s.total > 0 && (
+        {demoTools && s.total > 0 && (
           <Button variant={armed ? 'destructive' : 'ghost'} size="sm" className={armed ? '' : 'text-muted-foreground'} onClick={clearAll}>
             {armed ? 'Pakka? Ginti saaf hogi' : 'Ginti saaf kariye'}
           </Button>

@@ -25,6 +25,12 @@ export const addDays = (s: string, n: number) => {
   return t.toISOString().slice(0, 10);
 };
 
+export const shiftMonth = (m: string, n: number) => {
+  const [y, mo] = m.split('-').map(Number);
+  const d = new Date(Date.UTC(y, mo - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+};
+
 // "13–15 Oct", "30 Nov – 2 Dec", "13, 15 Oct" or "13 Oct, 2 Nov".
 export function fmtDateSpan(list: string[]) {
   if (!list.length) return '';

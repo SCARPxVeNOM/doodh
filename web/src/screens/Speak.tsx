@@ -71,10 +71,9 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
 
   // After every update: read back what was understood, ask what is missing, then listen for the reply.
   // Plain functions on purpose: they must see the current language, not the one from the first render.
-  function show(p: Preview, { talk = true } = {}) {
+  function show(p: Preview) {
     setPreview(p);
     voice.setState('idle');
-    if (!talk) return;
     const c = p.command;
     const q = p.questions.find((x) => !x.soft) || p.questions[0];
     const canSave = p.ready && !p.readOnly && p.conflicts.length === 0;
@@ -148,13 +147,23 @@ export default function Speak({ meta, notify, refresh, go }: Shared) {
         const undo = out.undo?.audit ? out.undo : null;
         // A misheard name or date can be taken back in one tap. The record is voided, never erased.
         notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo, taskId) } : undefined);
-        speak(msg);
         clear();
+        speak(msg);
         refresh();
-      } else if (out.conflicts) show({ ...p, conflicts: out.conflicts }, { talk: false });
-      else notify(out.error || 'Save nahi hua', 'error');
+      } else if (out.preview) {
+        show(out.preview);
+      } else if (out.conflicts) show({ ...p, conflicts: out.conflicts });
+      else {
+        const message = out.error || 'Save nahi hua.';
+        voice.setState('idle');
+        notify(message, 'error');
+        speak(message);
+      }
     } catch (e) {
-      notify((e as Error).message, 'error');
+      const message = e instanceof TypeError ? 'Server ka jawab nahi mila. Dobara save karne se pehle khata dekhiye.' : (e as Error).message;
+      voice.setState('idle');
+      notify(message, 'error');
+      speak(message);
     } finally { setSaving(false); }
   }
 

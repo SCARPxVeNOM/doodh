@@ -82,6 +82,26 @@ test('PRD §11: ₹1,800 bill − ₹1,000 paid = ₹800 carried forward as next
 test('approved not-received delivery is not charged', () => {
   const st = statementFor(ctxOf({ events: [ev('not_received', '2026-11-18')] }), '2026-11', '2026-11-30');
   assert.equal(st.totals.notReceivedCredits, 55);
+  assert.equal(st.litresDelivered, 29);
+});
+
+test('physical litres respect partial misses, skips and separately delivered extras', () => {
+  const date = '2026-11-01';
+  const partial = ev('not_received', date, { qty: 0.5 });
+  const paid = ev('extra', date, { qty: 0.25, purpose: 'paid' });
+  const scenarios = [
+    { events: [partial], litres: 0.5, due: 27.5 },
+    { events: [partial, paid], litres: 0.75, due: 41.25 },
+    { events: [ev('skip', date), partial, paid], litres: 0.25, due: 13.75 },
+  ];
+  for (const { events, litres, due } of scenarios) {
+    const st = statementFor(ctxOf({ events }), '2026-11', date);
+    assert.equal(st.litresDelivered, litres);
+    assert.equal(st.closing, due);
+  }
+  const noRate = statementFor(ctxOf({ rates: [], events: [partial] }), '2026-11', date);
+  assert.equal(noRate.litresDelivered, 0.5);
+  assert.equal(noRate.closing, 0);
 });
 
 test('temporary quantity applies only to its dates; new schedule does not rewrite the past', () => {

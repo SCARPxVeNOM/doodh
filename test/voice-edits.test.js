@@ -1,22 +1,19 @@
 // Changing and taking back saved records by voice: cancel, undo, correct, stop and restart, customer details.
 // Each test speaks, answers any question by voice, says "haan", then checks the database itself.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
-const { parseCommand } = await import('../server/parser.js');
+import { useTestDairy } from './helpers/test-dairy.js';
+import { parseCommand } from '../server/parser.js';
 
-let server;
-let base;
-let db;
+const dairy = useTestDairy({ rephrase: null });
+const { db } = dairy;
+
 const post = async (path, body, who = 'Maa') => {
-  const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
+  const r = await fetch(dairy.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
 };
-const get = async (path) => (await fetch(base + path)).json();
+const get = async (path) => (await fetch(dairy.base + path)).json();
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 
 // Speak, answer each open question with the next reply, then confirm.
@@ -35,15 +32,6 @@ const onDay = async (date, name) => {
   return [...d.morning, ...d.evening].find((i) => i.name.startsWith(name)) || null;
 };
 const idOf = (name) => one('SELECT id FROM customers WHERE name LIKE ?', `${name}%`).id;
-
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db, { rephrase: null }).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
 
 test('"1 December se 2 litre" and "3 December se shaam ko" ask how long, then save from that date', async () => {
   let r = await voice('Ramesh ko 1 December se 2 litre kar do', ['hamesha']);

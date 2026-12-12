@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ChartLine, IndianRupee, Milk, ReceiptText, Users } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import type { View } from '../App';
 import { api } from '../lib/api';
 import { fmtSpan, rs } from '../lib/format';
 import type { Summary } from '../lib/types';
 import { DailyChart } from './DailyChart';
-
-type Go = (v: View, opts?: { customerId?: number; date?: string }) => void;
 
 const litres = (n: number) => `${Number.isInteger(n) ? n : Number(n.toFixed(2))} L`;
 
@@ -29,8 +25,7 @@ function Versus({ today, yesterday, unit }: { today: number; yesterday: number; 
 }
 
 /* Numbers, the 7/30-day chart and this month's totals, all from /api/summary. */
-// On the Hisaab page itself, links back to Hisaab would go nowhere: `here` hides them.
-export function Overview({ tick, go, here = false }: { tick: number; go: Go; here?: boolean }) {
+export function Overview({ tick }: { tick: number }) {
   const [range, setRange] = useState<'7' | '30'>('7');
   const [s, setS] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -83,9 +78,6 @@ export function Overview({ tick, go, here = false }: { tick: number; go: Go; her
             <p className="tile-sub">
               {s.pending.customers ? `${s.pending.customers} grahak se lena hai` : 'Kisi ka baaki nahi'}
             </p>
-            {s.pending.customers > 0 && !here && (
-              <Button variant="outline" size="sm" className="mt-2 rounded-full" onClick={() => go('accounts')}>Kiska baaki, dekhiye</Button>
-            )}
           </div>
         </li>
       </ul>
@@ -113,7 +105,6 @@ export function Overview({ tick, go, here = false }: { tick: number; go: Go; her
           <div><dt>Paise aaye</dt><dd className="num">{rs(s.month.received)}</dd></div>
         </dl>
         <p className="faint small month-note">Aaye hue paise mein pichhle mahine ke bill ki payment bhi hai.</p>
-        {!here && <Button variant="outline" size="sm" className="rounded-full" onClick={() => go('accounts')}>Hisaab kholiye</Button>}
       </section>
     </>
   );

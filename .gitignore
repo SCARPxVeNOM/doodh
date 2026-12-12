@@ -4,6 +4,8 @@ dist
 .env
 *.db
 *.db-*
+*.sqlite
+*.sqlite-*
 .DS_Store
 keys.txt
 .vercel

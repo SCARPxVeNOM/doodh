@@ -1,27 +1,14 @@
 // Everyday sentences read with no AI key at all: the rules do this work themselves.
 // 211 sentences in all, the way a dairy family might say them, in Hinglish and some English.
 // The demo data is fixed to 28 Nov 2026 (a Saturday), so dates and answers are exact.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
+import { useTestDairy } from './helpers/test-dairy.js';
 
-let db;
-let server;
-let base;
-const parse = async (text) => (await fetch(`${base}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': 'Maa' }, body: JSON.stringify({ text }) })).json();
+const dairy = useTestDairy({ rephrase: null });
 
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db, { rephrase: null }).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
+const parse = async (text) => (await fetch(`${dairy.base}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': 'Maa' }, body: JSON.stringify({ text }) })).json();
 
 // [what was said, the action (or actions) it may be read as]
 const SAID = [
@@ -314,6 +301,6 @@ test('questions that pick customers out are answered from the records, never sav
 
   const p = await parse('Kis kis ka rate 55 hai');
   assert.deepEqual(p.found.map((r) => [r.name, r.value]), [['Harish Patel', '₹55'], ['Ramesh Kumar', '₹55']]);
-  const out = await (await fetch(`${base}/api/commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ command: p.command }) })).json();
+  const out = await (await fetch(`${dairy.base}/api/commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ command: p.command }) })).json();
   assert.equal(out.ok, false, 'an answer cannot be saved');
 });

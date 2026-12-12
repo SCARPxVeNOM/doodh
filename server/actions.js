@@ -2,8 +2,9 @@
 // still needed, and – only after confirmation – dated records in the shared ledger.
 
 import { audit, tx } from './db.js';
+import { finalBillDraft, finalizeBill } from './final-bill.js';
 import { addDays, dateRange, eachDay, fmtDate, fmtDates, fmtMonth, fmtSpan, monthOf, parseISO, prevMonth, toISO } from './dates.js';
-import { loadCustomerContext, dayPlan, compensationEligible, computeLedger, rateOn } from './ledger.js';
+import { loadCustomerContext, dayPlan, deliveredLitres, compensationChargeForRange, compensationEligible, computeLedger, rateOn } from './ledger.js';
 
 export const fmtQty = (q) => {
   if (q == null) return 'regular quantity';
@@ -30,7 +31,7 @@ export function questions(cmd, customers, today) {
       else if (cmd.intent === 'slot_change') qs.push({ field: 'duration', question: `Kya ${slotHi(cmd.slot)} ki delivery hamesha ke liye hai, ya sirf kuch din?`, options: [{ value: 'ongoing', label: 'Hamesha (ongoing)' }, ...days] });
       else qs.push({ field: 'duration', question: `Kya ${fmtQty(cmd.qty)} hamesha ke liye hai, ya sirf kuch din?`, options: [{ value: 'ongoing', label: 'Hamesha (ongoing)' }, ...days] });
     }
-    if (f === 'start_date') qs.push({ field: 'start_date', question: `${cmd.days} din kab se shuru?`, options: [{ value: today, label: `Aaj (${fmtDate(today)})` }, { value: addDays(today, 1), label: `Kal (${fmtDate(addDays(today, 1))})` }], kind: 'date' });
+    if (f === 'start_date') qs.push({ field: 'start_date', question: cmd.intent === 'add_customer' ? 'Roz ka doodh kis tareekh se shuru karna hai?' : `${cmd.days} din kab se shuru?`, options: [{ value: today, label: `Aaj (${fmtDate(today)})` }, { value: addDays(today, 1), label: `Kal (${fmtDate(addDays(today, 1))})` }], kind: 'date' });
     if (f === 'dates') qs.push({ field: 'dates', question: 'Kis tareekh ke liye?', options: [{ value: today, label: `Aaj (${fmtDate(today)})` }, { value: addDays(today, 1), label: `Kal (${fmtDate(addDays(today, 1))})` }], kind: 'date' });
     if (f === 'effective_from') qs.push({ field: 'effective_from', question: 'Naya rate kab se lagega?', options: [{ value: addDays(today, 1), label: `Kal se (${fmtDate(addDays(today, 1))})` }, { value: `${monthOf(addDays(`${monthOf(today)}-28`, 5))}-01`, label: 'Agle mahine ki 1 tareekh se' }], kind: 'date' });
     if (f === 'amount') qs.push({ field: 'amount', question: 'Kitne rupaye mile?', options: [], kind: 'number' });
@@ -67,7 +68,11 @@ export function applyAnswer(cmd, field, value, customers, today) {
     const digits = String(value ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
     if (!/^\d{10}$/.test(digits)) return { ...cmd };
     c.phone = digits;
-  } else if (field === 'start_date') { c.dates = dateRange(value, c.days || 1); }
+  } else if (field === 'start_date') {
+    if (!isRealDate(value)) return { ...cmd };
+    if (c.intent === 'add_customer') c.start_date = value;
+    else c.dates = dateRange(value, c.days || 1);
+  }
   else if (field === 'dates') { c.dates = [value]; }
   else if (field === 'qty' || field === 'rate' || field === 'amount') {
     const n = Number(value);
@@ -111,11 +116,11 @@ function sameSave(db, table, id) {
 // The first schedule and rate a customer started with: never cancelled, a customer always needs one.
 const firstRow = (db, table, cid) => db.prepare(`SELECT id FROM ${table} WHERE customer_id=? AND status='confirmed' ORDER BY effective_from, id LIMIT 1`).get(cid)?.id;
 const EV_LABEL = {
-  skip: (e) => 'doodh band',
+  skip: () => 'doodh band',
   extra: (e) => `${fmtQty(e.qty)} extra (${e.purpose === 'compensation' ? 'compensation' : 'paid'})`,
   temp_qty: (e) => `${fmtQty(e.qty)} dena`,
   slot_change: (e) => `${slotHi(e.slot)} ko delivery`,
-  not_received: (e) => 'doodh nahi mila',
+  not_received: () => 'doodh nahi mila',
 };
 const payLine = (r) => `${fmtDate(r.date)} ka ${fmtRs(r.amount)} ${r.mode === 'upi' ? 'UPI' : 'cash'} payment`;
 
@@ -280,10 +285,11 @@ export function readback(cmd) {
     case 'ask_ai': return cmd.answer || '';
     case 'add_customer': {
       const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
-        cmd.rate ? `rate ${fmtRs(cmd.rate)}/litre` : null, cmd.phone ? `phone ${cmd.phone}` : null, `${fmtDate(cmd.start_date)} se`].filter(Boolean);
+        cmd.rate ? `rate ${fmtRs(cmd.rate)}/litre` : null, cmd.phone ? `phone ${cmd.phone}` : null, cmd.start_date ? `${fmtDate(cmd.start_date)} ${cmd.start_date.slice(0, 4)} se` : null].filter(Boolean);
       return `Naya grahak ${cmd.name || ''}: ${parts.join(', ')}.`.replace(/ {2,}/g, ' ');
     }
     case 'bill': return `${who} ka ${fmtMonth(cmd.month)} ka bill (parchi) bana rahe hain.`;
+    case 'finalize_bill': return 'Ek grahak ka mahine ka bill final karna hai.';
     case 'bill_all': return `Sab grahakon ka ${fmtMonth(cmd.month)} ka hisaab bana rahe hain.`;
     case 'query_pending': return 'Kiska payment baaki hai, dekh rahe hain.';
     case 'query_delivery': return cmd.from ? `${fmtSpan(cmd.from, cmd.to)} ka doodh jod rahe hain.` : `${fmtDate(cmd.date)} ki delivery dekh rahe hain.`;
@@ -299,6 +305,20 @@ export function readback(cmd) {
 }
 
 /* ---------------- Safety checks before saving ---------------- */
+
+function excessMissingMilk(db, cmd) {
+  if (cmd.qty == null) return null;
+  const ctx = loadCustomerContext(db, cmd.customer.id);
+  if (!ctx) return null;
+  for (const date of cmd.dates) {
+    const qty = dayPlan(ctx, date)?.qty ?? 0;
+    if (cmd.qty > qty) {
+      const message = `${fmtDate(date)} ko ${cmd.customer.name} ki regular delivery ${fmtQty(qty)} thi.`;
+      return { qty, message };
+    }
+  }
+  return null;
+}
 
 function checks(db, cmd, today) {
   const warnings = [];
@@ -374,6 +394,23 @@ export function preview(db, cmd, customers, today, opts = {}) {
   // Nothing to change: say so, and there is nothing to confirm.
   const info = (say) => ({ command: cmd, readback: say, questions: [], ready: false, warnings: [], conflicts: [], readOnly: true });
   const name = cmd.customer?.name;
+  if (ready && cmd.intent === 'not_received') {
+    const limit = excessMissingMilk(db, cmd);
+    if (limit) {
+      if (!limit.qty) return info(limit.message);
+      const question = `${limit.message} Ismein se kitna doodh nahi mila?`;
+      return { command: { ...cmd, qty: null, missing: ['qty'] }, readback: question, ready: false, readOnly: false,
+        questions: [{ field: 'qty', question, kind: 'number', options: [{ value: limit.qty, label: fmtQty(limit.qty) }] }], warnings: [], conflicts: [] };
+    }
+  }
+  if (ready && cmd.intent === 'finalize_bill') {
+    const draft = finalBillDraft(db, cmd.customer?.id, cmd.month, today);
+    if (draft.error) return info(draft.error);
+    const st = draft.statement;
+    const balance = st.closing < 0 ? `${fmtRs(-st.closing)} advance` : `${fmtRs(st.closing)} baaki`;
+    const say = `${draft.name} ka ${fmtMonth(st.month)} ka bill final hoga. ${st.litresDelivered} litre, ${fmtRs(st.monthCharges)} ka doodh, ${fmtRs(st.totals.payments)} payment aur ${balance}.`;
+    return { command: { ...cmd, billToken: draft.token }, readback: say, questions: [], ready: true, warnings: [], conflicts: [], readOnly: false };
+  }
   if (ready && cmd.intent === 'resume' && !resumeTargets(db, cmd).length) {
     const when = cmd.dates?.length ? `${fmtDates(cmd.dates)} ka` : `${fmtDate(cmd.from)} se aage ka`;
     return info(`${name} ka ${when} koi skip record nahi hai. Doodh waise bhi jayega.`);
@@ -587,10 +624,13 @@ export function validate(db, cmd, today, actor = null) {
       if (!near(cmd.effective_from)) return 'Kab se, yeh tareekh sahi nahi hai.';
       if (stoppedOn(db, cmd.customer.id, cmd.effective_from)) return `${cmd.customer.name} ka doodh band hai. Pehle "${cmd.customer.name.split(' ')[0]} ko wapas jodo" boliye.`;
       break;
-    case 'not_received':
+    case 'not_received': {
       if (cmd.qty != null && !num(cmd.qty, 0.05, 100)) return QTY;
       if (cmd.dates.some((d) => d > today)) return 'Jo din abhi aaya hi nahi, uska doodh "nahi mila" nahi ho sakta.';
+      const limit = excessMissingMilk(db, cmd);
+      if (limit) return limit.message;
       break;
+    }
     case 'rate':
       if (!num(cmd.rate, 1, 1000)) return 'Rate sahi nahi hai (₹1 se ₹1000 per litre).';
       if (!near(cmd.effective_from)) return 'Naya rate kab se lagega, yeh tareekh sahi nahi hai.';
@@ -652,7 +692,8 @@ export function validate(db, cmd, today, actor = null) {
       if (!num(cmd.qty, 0.05, 100)) return QTY;
       if (!slotOk(cmd.slot)) return 'Subah ya shaam?';
       if (!num(cmd.rate, 1, 1000)) return 'Rate sahi nahi hai (₹1 se ₹1000 per litre).';
-      if (!near(cmd.start_date)) cmd.start_date = today;
+      if (cmd.start_date === undefined && !cmd.missing?.includes('start_date')) cmd.start_date = today;
+      if (!near(cmd.start_date)) return 'Roz ka doodh shuru karne ki tareekh sahi nahi hai.';
       break;
     }
     default:
@@ -663,6 +704,10 @@ export function validate(db, cmd, today, actor = null) {
 }
 
 export function commit(db, cmd, actor, { force = false, today }) {
+  if (cmd?.intent === 'finalize_bill') {
+    if (cmd.missing?.length || typeof cmd.billToken !== 'string') return { ok: false, invalid: true, error: 'Pehle bill sunkar confirm kariye.' };
+    return finalizeBill(db, { id: cmd.customer?.id, month: cmd.month, today, actor, expectedToken: cmd.billToken });
+  }
   const invalid = validate(db, cmd, today, actor);
   if (invalid) return { ok: false, error: invalid, invalid: true };
   if (cmd.missing?.length) return { ok: false, error: 'Kuch details baaki hain.', missing: cmd.missing };
@@ -1160,9 +1205,7 @@ export function deliveryReadback(day, { today, slot = null, customer = null }) {
   return say;
 }
 
-// Milk that went out over a stretch of days and what it is worth at each day's rate. Same rules as
-// the bill: a skipped or not-received day counts zero, extras and compensation count, so a whole
-// month here equals that month's charges on the bill.
+// Count the milk that went out and value replacement litres at their original skip rates.
 export function salesReport(db, { from, to, customerId = null, today }) {
   const ids = customerId ? db.prepare('SELECT id, active FROM customers WHERE id=?').all(customerId)
     : db.prepare('SELECT id, active FROM customers ORDER BY name').all();
@@ -1170,19 +1213,21 @@ export function salesReport(db, { from, to, customerId = null, today }) {
   for (const { id, active } of ids) {
     const ctx = loadCustomerContext(db, id);
     let litres = 0; let amount = 0; let days = 0; let offDays = 0;
+    let hasCompensation = false;
     const received = round2(ctx.payments.filter((x) => x.date >= from && x.date <= to).reduce((t, x) => t + x.amount, 0));
     for (const date of eachDay(from, to)) {
       if (!active && date > today) continue;
       const p = dayPlan(ctx, date);
       if (!p) continue;
       if (p.skip && p.qty > 0) offDays += 1;
-      let q = p.skip ? 0 : p.qty;
-      if (!p.skip && p.notReceived) q -= p.notReceived.qty ?? p.qty;
-      q = Math.max(0, q) + p.extras.reduce((t, e) => t + e.qty, 0);
+      const q = deliveredLitres(p);
       if (q > 0) days += 1;
       litres += q;
-      amount += q * (p.rate ?? 0);
+      const replacementLitres = p.extras.reduce((sum, extra) => sum + (extra.purpose === 'compensation' ? extra.qty : 0), 0);
+      if (replacementLitres > 0) hasCompensation = true;
+      amount += (q - replacementLitres) * (p.rate ?? 0);
     }
+    if (hasCompensation) amount += compensationChargeForRange(ctx, from, !active && today < to ? today : to);
     if (litres > 0 || offDays > 0 || received > 0) rows.push({ id, name: ctx.customer.name, litres: round3(litres), amount: round2(amount), days, offDays, received });
   }
   rows.sort((a, b) => b.litres - a.litres || a.name.localeCompare(b.name));

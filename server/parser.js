@@ -5,7 +5,7 @@
 // Output is a structured command. Anything unclear is listed in `missing`
 // so the UI asks instead of guessing (PRD §7, §16).
 
-import { addDays, dateRange, parseISO, toISO, monthOf, monthEnd, prevMonth, fmtMonth } from './dates.js';
+import { addDays, dateRange, parseISO, monthOf, monthEnd, prevMonth, fmtMonth } from './dates.js';
 
 /* ---------------- Devanagari → Latin ---------------- */
 
@@ -318,6 +318,12 @@ const NOT_A_NAME = new Set([
 
 export function normalise(text) {
   let t = transliterate(String(text || '')).slice(0, 600);
+  // Speech keyboards may emit either 29/11/2026 or 2026-11-29.
+  t = t.replace(/\b(\d{4}|\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{1,2})\b/g, (_, a, m, b) => {
+    const [year, day] = a.length === 4 ? [a, b] : [b, a];
+    if (year.length !== 4 || !MONTHS[Number(m) - 1] || Number(day) < 1 || Number(day) > daysIn(Number(year), Number(m))) return ' invaliddate ';
+    return ` ${Number(day)} ${MONTHS[Number(m) - 1][0]} ${year} `;
+  });
   t = t.replace(/(\p{L})['’](\p{L})/gu, '$1$2')
     .replace(/₹\s*/g, ' rs ')
     .replace(/(\d),(\d{3})/g, '$1$2')
@@ -452,9 +458,9 @@ const LATER = new Set(['baad', 'bad', 'later', 'after'].map(skel)); // not "mein
 const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 // "31 tareekh" on 28 Nov is 31 Dec, not 1 Dec; "30 February" is no date at all (null), so the app asks.
-function resolveDay(day, month, today, direction) {
+function resolveDay(day, month, today, direction, year = null) {
   const t = parseISO(today);
-  let y = t.getUTCFullYear();
+  let y = year ?? t.getUTCFullYear();
   let m = month ?? t.getUTCMonth() + 1;
   const iso = () => `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   if (month == null) {
@@ -471,8 +477,8 @@ function resolveDay(day, month, today, direction) {
     return null;
   }
   let d = iso();
-  if (direction === 'future' && d < addDays(today, -31)) y += 1;
-  if (direction === 'past' && d > today) y -= 1;
+  if (year == null && direction === 'future' && d < addDays(today, -31)) y += 1;
+  if (year == null && direction === 'past' && d > today) y -= 1;
   if (day > daysIn(y, m)) return null;
   d = iso();
   return d;
@@ -495,13 +501,14 @@ function explicitDates(sk, today, direction) {
     if (UNIT_L.has(next) || UNIT_ML.has(next) || next === 'din' || next === 'days' || next === 'day') continue;
     if (month != null || isDateWord || (isRangeWord && (findRangePartner(sk, i) || next === 'ko'))) {
       // "1 December se", "13 tareekh se": the word after the month or "tareekh" says whether a range starts here.
-      const word = MONTH_SKEL.has(next) || isDateWord ? sk[i + 2] : next;
-      found.push({ index: i, day: n, month, word });
+      let after = MONTH_SKEL.has(next) || isDateWord ? i + 2 : i + 1;
+      const year = month != null && /^\d{4}$/.test(sk[after]) ? Number(sk[after++]) : null;
+      found.push({ index: i, day: n, month, year, word: sk[after] });
     }
   }
   // "13, 14 aur 15 tareekh": a list of bare numbers that ends in a date word / month.
   const listMonth = found.find((f) => f.month != null)?.month ?? null;
-  return found.map((f) => ({ ...f, iso: resolveDay(f.day, f.month ?? listMonth, today, direction) })).filter((f) => f.iso);
+  return found.map((f) => ({ ...f, iso: resolveDay(f.day, f.month ?? listMonth, today, direction, f.year) })).filter((f) => f.iso);
 }
 
 function findRangePartner(sk, i) {
@@ -553,7 +560,7 @@ export function findDates(sk, today, direction) {
   if (seIdx >= 0) {
     out.start = ex[seIdx].iso;
     out.explicit = true;
-    const endE = ex.find((e, k) => k > seIdx);
+    const endE = ex[seIdx + 1];
     if (endE) {
       let end = endE.iso;
       if (end < out.start) end = resolveDay(endE.day, endE.month, out.start, 'future');
@@ -568,7 +575,10 @@ export function findDates(sk, today, direction) {
   for (let i = 0; i < sk.length; i++) {
     if (rel[sk[i]] !== undefined) {
       const d = addDays(today, rel[sk[i]]);
-      if (sk[i + 1] === 'se' || sk[i + 2] === 'se' || FROM_WORD.test(sk[i - 1] || '')) { out.start = out.start ?? d; }
+      if (sk[i + 1] === 'se' || sk[i + 2] === 'se' || FROM_WORD.test(sk[i - 1] || '')) {
+        if (out.start && out.start !== d) out.dates.push(d);
+        else out.start = d;
+      }
       else if (!out.dates.includes(d)) out.dates.push(d);
       out.explicit = true;
     }
@@ -590,7 +600,7 @@ export function findDates(sk, today, direction) {
   }
 
   if (out.start && out.end) out.dates = rangeDates(out.start, out.end);
-  else if (out.start && out.days) out.dates = dateRange(out.start, out.days);
+  else if (out.start && out.days) out.dates = dateRange(out.start, Math.min(63, out.days));
   else if (!out.dates.length && out.days && !out.start) out.needsStart = true;
   out.dates.sort();
   return out;
@@ -600,6 +610,20 @@ function rangeDates(a, b) {
   const list = [];
   for (let d = a; d <= b && list.length < 62; d = addDays(d, 1)) list.push(d);
   return list;
+}
+
+// A new household has one first delivery day. An unclear date must be asked
+// about before this recurring charge starts. Omitted dates keep today's default.
+function firstDeliveryDate(sk, today, defaultDate = null) {
+  if (sk.includes(skel('invaliddate'))) return null;
+  const dates = findDates(sk, today, 'future');
+  const candidates = new Set([dates.start, ...dates.dates].filter(Boolean));
+  if (dates.end || dates.days || candidates.size > 1) return null;
+  if (candidates.size) return [...candidates][0];
+  if (has(sk, phrases(['agle mahine', 'agale mahine', 'next month']))) return `${monthOf(addDays(`${monthOf(today)}-28`, 5))}-01`;
+  const mentionsDate = sk.some((w) => MONTH_SKEL.has(w) || /^(tari|date$)/.test(w))
+    || has(sk, phrases(['mahine', 'mahina', 'month']));
+  return mentionsDate ? null : defaultDate;
 }
 
 /* ---------------- Customers ---------------- */
@@ -645,7 +669,7 @@ export function matchCustomer(sk, customers) {
 // Respect words are not part of a new customer's name: "Gopal bhaiya" is saved as Gopal.
 const NEW_NAME_SKIP = new Set(['ji', 'jee', 'bhaiya', 'bhaiyya', 'bhai', 'didi', 'behen', 'behan', 'aunty', 'anty', 'uncle', 'babu', 'sahab', 'saheb', 'madam', 'chacha', 'chachi', 'hai', 'he', 'h', 'is', 'jodo', 'joro', 'jod', 'jodna', 'jodiye', 'add', 'karo', 'kar', 'kardo', 'likho', 'naam', 'name', 'ka', 'hain',
   'naya', 'nayi', 'naye', 'new', 'ek', 'grahak', 'graahak', 'customer', 'kastamar', 'banao', 'bana', 'banaiye', 'do', 'dijiye', 'please', 'mera', 'hamara', 'unka', 'inka', 'wala', 'wali'].map(skel));
-const NEW_NAME_STOP = new Set(['rate', 'ret', 'fon', 'phone', 'mobile', 'number', 'nambar', 'roz', 'daily', 'litre', 'doodh'].map(skel));
+const NEW_NAME_STOP = new Set(['rate', 'ret', 'fon', 'phone', 'mobile', 'number', 'nambar', 'roz', 'daily', 'litre', 'doodh', 'aaj', 'kal', 'parso', 'parson', 'agle', 'agale', 'today', 'tomorrow', 'yesterday', 'from', 'starting', 'next', 'invaliddate'].map(skel));
 const MONEY_CAME = phrases(['aaye', 'aaye hain', 'aayi', 'aa gaye', 'aa gaya', 'aa gayi', 'de gaya', 'de gaye', 'de gayi', 'de gai', 'de ke gaye', 'de ke gayi', 'de ke gaya',
   'dekar gaye', 'mil gaya', 'mil gaye', 'mil gayi', 'pakda gaye', 'pakda gayi', 'pakda gaya', 'thama gaye', 'thama gayi', 'jama kar gaye', 'jama kar gayi', 'jama kiye', 'jama kiya']);
 const GRAHAK_WORD = phrases(['grahak', 'graahak', 'gharak', 'customer', 'kastamar', 'costumer', 'client']);
@@ -658,7 +682,7 @@ const NEW_HERE = phrases(['naye aaye', 'naya aaya', 'nayi aayi', 'naye aaye hain
   'start karo', 'start kar do', 'start']);
 const isAddCustomer = (sk) => has(sk, P.addCustomer) || (has(sk, GRAHAK_WORD) && has(sk, ADD_WORD) && !has(sk, P.restart) && !has(sk, P.stop));
 
-const nameWord = (sk, i) => !(numAt(sk, i) !== null || FRACTION_SKEL.has(sk[i]) || has([sk[i]], P.morning) || has([sk[i]], P.evening) || NEW_NAME_STOP.has(sk[i]));
+const nameWord = (sk, i) => !(numAt(sk, i) !== null || FRACTION_SKEL.has(sk[i]) || WEEKDAY_SKEL.has(sk[i]) || has([sk[i]], P.morning) || has([sk[i]], P.evening) || NEW_NAME_STOP.has(sk[i]));
 const skipWord = (w) => STOP_FOR_NAME.has(w) || NEW_NAME_SKIP.has(w);
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
 // Up to three name words from i onwards (or backwards), past words like "naya grahak add karo".
@@ -701,14 +725,16 @@ function strangerName(raw, sk) {
 
 // A stretch of days to add up: "is mahine", "pichhle mahine", "October mein", "is hafte", "pichhle 7 din".
 const LAST_WORD = new Set(['pichle', 'pichhle', 'pichla', 'pichhla', 'pichale', 'pichhale', 'last', 'beete', 'bite'].map(skel));
+const CURRENT_MONTH = phrases(['is mahine', 'iss mahine', 'isi mahine', 'is mahina', 'ye mahina', 'yeh mahina', 'is month', 'this month', 'current month']);
+const PREVIOUS_MONTH = phrases(['pichle mahine', 'pichhle mahine', 'pichla mahina', 'pichhla mahina', 'pichle mahina', 'last month', 'previous month', 'guzre mahine', 'beete mahine']);
 export function findPeriod(sk, today) {
   const month = monthOf(today);
   const monday = addDays(today, -((parseISO(today).getUTCDay() + 6) % 7));
-  if (has(sk, phrases(['pichle mahine', 'pichhle mahine', 'pichla mahina', 'pichhla mahina', 'pichle mahina', 'last month', 'guzre mahine', 'beete mahine']))) {
+  if (has(sk, PREVIOUS_MONTH)) {
     const m = prevMonth(month);
     return { from: `${m}-01`, to: monthEnd(m), label: 'Pichhle mahine' };
   }
-  if (has(sk, phrases(['is mahine', 'iss mahine', 'is mahina', 'ye mahina', 'yeh mahina', 'this month', 'ab tak', 'abhi tak']))) {
+  if (has(sk, CURRENT_MONTH) || has(sk, phrases(['ab tak', 'abhi tak']))) {
     return { from: `${month}-01`, to: today, label: 'Is mahine' };
   }
   if (has(sk, phrases(['pichle hafte', 'pichhle hafte', 'pichla hafta', 'pichhla hafta', 'last week']))) {
@@ -983,15 +1009,19 @@ export function parseCommand(text, { customers = [], today }) {
   }
   const needCustomer = () => { if (!cmd.customer) cmd.missing.push('customer'); };
   // Early in the month the bill people ask about is last month's.
-  const billMonth = () => {
+  const billMonth = (finalizing = false) => {
     const t = parseISO(today);
     const mi = sk.findIndex((w) => MONTH_SKEL.has(w) && w.length >= 3);
     if (mi >= 0) {
       const mm = MONTH_SKEL.get(sk[mi]);
-      return `${t.getUTCFullYear() - (mm > t.getUTCMonth() + 1 ? 1 : 0)}-${String(mm).padStart(2, '0')}`;
+      const year = sk.find((w) => /^\d{4}$/.test(w)) ?? (t.getUTCFullYear() - (mm > t.getUTCMonth() + 1 ? 1 : 0));
+      return `${year}-${String(mm).padStart(2, '0')}`;
     }
-    if (has(sk, phrases(['pichle', 'pichhle', 'last', 'previous']))) return monthOf(addDays(`${monthOf(today)}-01`, -1));
-    return t.getUTCDate() <= 10 ? monthOf(addDays(today, -t.getUTCDate())) : monthOf(today);
+    if (finalizing && sk.some((w) => /^\d{4}$/.test(w))) return null;
+    if (has(sk, phrases(['agle mahine', 'agale mahine', 'agla mahina', 'next month']))) return monthOf(addDays(monthEnd(monthOf(today)), 1));
+    if (has(sk, CURRENT_MONTH)) return monthOf(today);
+    if (finalizing || t.getUTCDate() <= 10 || has(sk, PREVIOUS_MONTH) || has(sk, phrases(['pichle', 'pichhle', 'last', 'previous']))) return prevMonth(monthOf(today));
+    return monthOf(today);
   };
   // "shaam ki jagah subah" / "subah ke badle shaam": the slot named before "ki jagah" is the old one.
   const INSTEAD = /^(jagah|jaga|badle|bajay|bajaye|instead)$/;
@@ -1103,6 +1133,13 @@ export function parseCommand(text, { customers = [], today }) {
   if (has(sk, P.bill) && !has(sk, P.rate) && !(q && (extraSaid || has(sk, P.comp))) && !(findAmount(sk) && (sk.includes('ne') || pastTense || has(sk, P.payment) || has(sk, MONEY_CAME)))) {
     cmd.month = billMonth();
     cmd.send = has(sk, P.send);
+    if (has(sk, phrases(['final karo', 'final kar do', 'final kardo', 'final kariye', 'final kijiye', 'finalize', 'finalise', 'final karna', 'fainal karo', 'fainal kar do', 'fainal kariye'])) &&
+        !has(sk, phrases(['mat', 'nahi', 'nahin', 'kya', 'did', 'do not', 'dont'])) && !has(sk, P.ask)) {
+      cmd.intent = 'finalize_bill';
+      cmd.month = billMonth(true);
+      needCustomer();
+      return cmd;
+    }
     // No one named ("hisaab kar do", "sabko receipt bhej do"): every customer. A name that is not
     // on the list ("Mohit ko receipt bhejo") is asked about instead.
     if (!cmd.customer && !cmd.candidates.length && !cmd.heardName) {
@@ -1155,16 +1192,24 @@ export function parseCommand(text, { customers = [], today }) {
     cmd.qty = q?.qty ?? null;
     cmd.slot = slot;
     const ri = sk.findIndex((w) => has([w], P.rate));
+    // "25 November se ... 60 rupaye": 25 is the first day, never the rate.
+    const exclude = sk.flatMap((w, i) => {
+      const dayOrOffset = MONTH_SKEL.has(sk[i + 1]) || (MONTH_SKEL.has(sk[i - 1]) && numAt(sk, i) <= 31)
+        || /^(tari|din$|days?$|haft|weeks?$)/.test(sk[i + 1] || '');
+      return dayOrOffset || /^\d{4}$/.test(w) ? [i] : [];
+    });
+    if (q) exclude.push(...Array.from({ length: q.len }, (_, k) => q.index + k));
     const amt = (ri >= 0 && numAt(sk, ri + 1) !== null ? { amount: numAt(sk, ri + 1) } : null)
-      || findAmount(sk, { exclude: q ? Array.from({ length: q.len }, (_, k) => q.index + k) : [] });
+      || findAmount(sk, { exclude });
     cmd.rate = amt && amt.amount >= 20 && amt.amount <= 200 ? amt.amount : null;
     const phone = raw.join('').match(/\d{10}/);
     cmd.phone = phone ? phone[0] : null;
-    cmd.start_date = today;
+    cmd.start_date = firstDeliveryDate(sk, today, today);
     if (!cmd.name) cmd.missing.push('name');
     if (cmd.qty == null) cmd.missing.push('qty');
     if (!cmd.slot) cmd.missing.push('slot');
     if (cmd.rate == null) cmd.missing.push('rate');
+    if (!cmd.start_date) cmd.missing.push('start_date');
     return cmd;
   }
 
@@ -1367,7 +1412,8 @@ export function resolveSpoken(field, text, { customers = [], today, options = []
       const n = numAt(sk, 0);
       return n ? String(n) : null;
     }
-    case 'start_date': case 'dates': case 'effective_from': {
+    case 'start_date': return firstDeliveryDate(sk, today);
+    case 'dates': case 'effective_from': {
       const d = findDates(sk, today, 'future');
       if (j(['agle mahine', 'next month'])) return `${monthOf(addDays(`${monthOf(today)}-28`, 5))}-01`;
       return d.start || d.dates[0] || null;

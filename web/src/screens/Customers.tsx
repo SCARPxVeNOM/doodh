@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ArrowLeft, BadgeCheck, CalendarClock, MessageCircle, Phone, Plus, Printer, Search, Truck, Users, X } from 'lucide-react';
 import type { Shared } from '../App';
 import { api } from '../lib/api';
-import { fmtDate, fmtDateSpan, fmtMonth, qtyLabel, rs, slotLabel } from '../lib/format';
+import { fmtDate, fmtDateSpan, fmtMonth, qtyLabel, rs, slotLabel, shiftMonth } from '../lib/format';
 import type { Bill, CustomerDetail, CustomerSummary, LedgerEvent } from '../lib/types';
 import { MilkCalendar } from '../components/MilkCalendar';
 import { Khata } from '../components/Khata';
@@ -45,7 +45,7 @@ export default function Customers(props: Shared & { tab: 'list' | 'delivery' }) 
           </div>
         </div>
         {parts}
-        <Delivery {...props} embedded onOpenCustomer={(id) => setOpen(id)} />
+        <Delivery {...props} onOpenCustomer={(id) => setOpen(id)} />
       </>
     );
   }
@@ -225,11 +225,6 @@ function Profile({ id, onBack, tick, notify, meta, refresh }: Shared & { id: num
   );
 }
 
-const prevMonth = (m: string) => {
-  const [y, mo] = m.split('-').map(Number);
-  return new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7);
-};
-
 /* This customer's hisaab: the month's bill on a khata page, and the receipt to send. */
 function CustomerBill({ id, start, meta, tick, notify, refresh }: Pick<Shared, 'meta' | 'tick' | 'notify' | 'refresh'> & { id: number; start: string }) {
   const [month, setMonth] = useState(meta.today.slice(0, 7));
@@ -241,7 +236,7 @@ function CustomerBill({ id, start, meta, tick, notify, refresh }: Pick<Shared, '
   }, [id, month, tick]);
 
   const months: string[] = [];
-  for (let m = meta.today.slice(0, 7); m >= start.slice(0, 7) && months.length < 24; m = prevMonth(m)) months.push(m);
+  for (let m = meta.today.slice(0, 7); m >= start.slice(0, 7) && months.length < 24; m = shiftMonth(m, -1)) months.push(m);
 
   async function finalize() {
     try {
@@ -262,10 +257,10 @@ function CustomerBill({ id, start, meta, tick, notify, refresh }: Pick<Shared, '
       {bill && <Khata bill={bill} />}
       {bill && !bill.empty && (
         <div className="bill-actions no-print">
-          <ReceiptButtons customerId={id} month={month} name={bill.customer.name} waLink={bill.customer.phone ? bill.waLink : null}
+          <ReceiptButtons versions={bill.versions} customerId={id} month={month} name={bill.customer.name} waLink={bill.customer.phone ? bill.waLink : null}
             receiptUrl={bill.receiptUrl} receiptFile={bill.receiptFile} onSent={() => notify('Receipt bhejne ke liye WhatsApp khul raha hai')} />
           <Button variant="outline" onClick={() => window.print()}><Printer />Print</Button>
-          <Button variant="outline" onClick={finalize}><BadgeCheck />Final kariye</Button>
+          {month < meta.today.slice(0, 7) && <Button variant="outline" onClick={finalize}><BadgeCheck />Final kariye</Button>}
         </div>
       )}
       {bill?.sentAt && <p className="muted small no-print">Is mahine ki receipt bheji ja chuki hai.</p>}

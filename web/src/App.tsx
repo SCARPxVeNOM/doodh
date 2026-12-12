@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Logo } from './components/Logo';
 import { OperatorBadge, OperatorCard, OperatorDialog } from './components/Operator';
 import { Toast, type ToastMsg } from './components/Toast';
+import SessionGate, { type Member } from './components/SessionGate';
 import Speak from './screens/Speak';
 import Customers from './screens/Customers';
 import Accounts from './screens/Accounts';
@@ -43,11 +44,15 @@ const viewFromHash = (): View => {
 };
 
 export default function App() {
+  return <SessionGate>{(member, logout) => <DairyApp member={member} logout={logout} />}</SessionGate>;
+}
+
+function DairyApp({ member, logout }: { member: Member | null; logout: () => Promise<void> }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [view, setView] = useState<View>(viewFromHash);
-  const [operator, setOperator] = useState(storage.get('operator') || '');
-  const [askWho, setAskWho] = useState(!storage.get('operator'));
+  const [operator, setOperator] = useState(member?.name || storage.get('operator') || '');
+  const [askWho, setAskWho] = useState(!member && !storage.get('operator'));
   const [tick, setTick] = useState(0);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [focusCustomer, setFocusCustomer] = useState<number | null>(null);
@@ -91,7 +96,7 @@ export default function App() {
         if (version.current !== null && v !== version.current) {
           setTick((x) => x + 1);
           const [last] = await api<Activity[]>('/api/activity?limit=1');
-          const me = storage.get('operator');
+          const me = member?.name || storage.get('operator');
           if (last?.actor && last.actor !== me && last.actor !== 'Seed') notify(`${last.actor}: ${last.detail?.text || last.action}`, 'sync');
         }
         version.current = v;
@@ -103,12 +108,13 @@ export default function App() {
     window.addEventListener('online', back);
     window.addEventListener('offline', gone);
     return () => { clearInterval(t); window.removeEventListener('online', back); window.removeEventListener('offline', gone); };
-  }, [notify]);
+  }, [notify, member]);
 
   if (failed) return <div className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p className="page-sub">{failed}. Server chal raha hai, check kariye, phir page refresh kariye.</p></div>;
   if (!meta) return null;
 
   const shared: Shared = { meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
+  const signOut = <Button variant="outline" onClick={() => logout().catch(e => notify(e.message, 'error'))}>Sign out</Button>;
   const screen = {
     speak: <Speak {...shared} />,
     delivery: <Customers key="delivery" {...shared} tab="delivery" />,
@@ -130,7 +136,7 @@ export default function App() {
         </nav>
         <div className="side-foot">
           <ThemeSwitch theme={theme} onChange={chooseTheme} />
-          <OperatorCard name={operator} onClick={() => setAskWho(true)} />
+          {member ? <><span>{member.name}</span>{signOut}</> : <OperatorCard name={operator} onClick={() => setAskWho(true)} />}
           <div className={`side-status${online ? '' : ' down'}`} role="status"><i />{online ? 'Dono phone sync mein' : 'Server se sampark nahi'}</div>
         </div>
       </aside>
@@ -150,7 +156,7 @@ export default function App() {
           >
             {(() => { const I = THEMES[theme].icon; return <I />; })()}
           </Button>
-          <OperatorBadge name={operator} onClick={() => setAskWho(true)} />
+          {member ? signOut : <OperatorBadge name={operator} onClick={() => setAskWho(true)} />}
         </div>
       </header>
 

@@ -9,8 +9,14 @@ services:
       UPI_ID: ${UPI_ID:-}
       # Address customers' phones can open, for receipt PDF links. Empty = the address the app was opened on.
       PUBLIC_URL: ${PUBLIC_URL:-}
-      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      DEMO_TOOLS: ${DEMO_TOOLS:-false}
       DEMO_TODAY: ${DEMO_TODAY:-}
+      PRIVATE_MODE: ${PRIVATE_MODE:-false}
+      PRIVATE_DATA_DIR: /data/private
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
       # Optional: Sarvam AI backup for sentences the rules don't understand. Empty = rules only.
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-200}

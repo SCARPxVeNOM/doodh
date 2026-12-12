@@ -1,15 +1,22 @@
 import express from 'express';
 import path from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { createBusinessDbResolver } from './business-db.js';
+import { createIdentityStore } from './identity.js';
+import { createPhoneVerifier } from './phone-verifier.js';
+import { createDraftProofs, createSessionRouter } from './session-http.js';
 import { fileURLToPath } from 'node:url';
-import { openDb, audit, getVersion, resetDb, tx } from './db.js';
+import { openDb, audit, getVersion, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay, addDays, fmtMonth, fmtDate } from './dates.js';
 import { parseCommand, resolveSpoken, transliterate } from './parser.js';
 import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback, customersReport, customersReadback, listReport, businessFacts } from './actions.js';
-import { loadCustomerContext, statementFor, dayPlan } from './ledger.js';
+import { loadCustomerContext, statementFor, dayPlan, deliveredLitres } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
 import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
+import { finalizeBill } from './final-bill.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -33,7 +40,7 @@ export function taskSummary(rows) {
   };
 }
 
-export function createApp(db, { rephrase = createRephraser() } = {}) {
+export function createApp(db, { rephrase = createRephraser(), demoTools = false, privateMember = null, draftProofs } = {}) {
   const app = express();
   app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
@@ -42,23 +49,32 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     setHeaders: (res, file) => { if (file.endsWith('.avif')) res.setHeader('Content-Type', 'image/avif'); },
   }));
 
-  const actor = (req) => String(req.get('x-operator') || 'Family').slice(0, 40);
+  const actor = (req) => String(req.member?.name || req.get('x-operator') || 'Family').slice(0, 40);
   const customersLite = () => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
   const today = () => todayIST();
   // Where receipt links point. PUBLIC_URL wins, so a phone outside the house can open them.
   const origin = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-  const business = () => process.env.BUSINESS_NAME || 'DairySathi Doodh Seva';
+  const business = () => privateMember ? (privateMember.shopName || privateMember.locality + ' Dairy') : (process.env.BUSINESS_NAME || 'DairySathi Doodh Seva');
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
   };
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  if (!privateMember) app.get('/api/session', (_req, res) => res.json({privateMode:false, member:null}));
+  if (draftProofs) {
+    app.post(['/api/answer', '/api/commit'], (req, res, next) => {
+      const command = draftProofs.open(req.body?.command, req.sessionToken);
+      if (!command) return res.status(409).json({ok:false, error:'This voice draft expired. Please repeat the instruction.'});
+      req.body.command = command;
+      next();
+    });
+  }
   app.get('/api/meta', (_req, res) => res.json({
-    today: today(), version: getVersion(),
-    business: process.env.BUSINESS_NAME || 'DairySathi Doodh Seva',
+    today: today(), version: getVersion(db), demoTools,
+    business: business(),
     ai: { enabled: Boolean(rephrase), provider: 'Sarvam AI', model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
   }));
-  app.get('/api/version', (_req, res) => res.json({ version: getVersion() }));
+  app.get('/api/version', (_req, res) => res.json({ version: getVersion(db) }));
 
   /* ---- Voice / text commands ---- */
 
@@ -107,6 +123,11 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   app.post('/api/commit', wrap((req, res) => {
     const { command, force } = req.body;
     const out = commit(db, command, actor(req), { force: !!force, today: today() });
+    if (out.stale && command.intent === 'finalize_bill') {
+      const next = preview(db, command, customersLite(), today(), { actor: actor(req) });
+      if (draftProofs) next.command = draftProofs.sign(next.command, req.sessionToken);
+      return res.status(409).json({ ...out, preview: { ...next, readback: out.error + ' ' + next.readback } });
+    }
     res.status(out.ok ? 200 : out.invalid ? 400 : 409).json(out);
   }));
 
@@ -147,6 +168,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       p.bills = billsFor(cmd.month, req);
       p.readback = billsReadback(p.bills);
     }
+    if (draftProofs) p.command = draftProofs.sign(cmd, req.sessionToken);
     return p;
   }
 
@@ -234,7 +256,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       const p = dayPlan(ctx, date);
       if (!p) { days.push({ date, none: true }); continue; }
       const extras = p.extras.map((e) => ({ qty: e.qty, purpose: e.purpose, by: e.recorded_by }));
-      const litres = p.skip ? 0 : Math.round((p.qty + extras.reduce((s, e) => s + e.qty, 0)) * 1000) / 1000;
+      const litres = deliveredLitres(p);
       days.push({
         date, litres, qty: p.qty, regularQty: p.regularQty, slot: p.slot, regularSlot: p.regularSlot,
         skip: Boolean(p.skip), skipBy: p.skip?.recorded_by || null,
@@ -261,16 +283,16 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     const st = statementFor(ctx, month, through);
     if (!st) return { customer: ctx.customer, month, empty: true };
     // The receipt PDF link carries the bill as it is now, so what was sent stays what was sent.
-    const receipt = receiptData(ctx.customer, st, { business: business(), upiId: process.env.UPI_ID, today: today() });
-    const receiptUrl = req ? `${origin(req)}/api/r/${encodeReceipt(receipt)}` : null;
+    const receipt = receiptData(ctx.customer, st, { business: business(), upiId: privateMember ? null : process.env.UPI_ID, today: today() });
+    const receiptUrl = req && !privateMember ? `${origin(req)}/api/r/${encodeReceipt(receipt)}` : null;
     const text = whatsappText(ctx.customer, st) + (receiptUrl ? `\n\nReceipt (PDF): ${receiptUrl}` : '');
-    const versions = db.prepare('SELECT version, closing, finalized_by, created_at FROM bills WHERE customer_id=? AND month=? ORDER BY version DESC').all(id, month);
+    const versions = db.prepare('SELECT version, closing, finalized_by, created_at, snapshot = ? AS matches FROM bills WHERE customer_id=? AND month=? ORDER BY version DESC').all(JSON.stringify(st), id, month);
     return {
       customer: { id, name: ctx.customer.name, phone: ctx.customer.phone },
       month, through, partial: through < monthEnd(month), statement: st, lines: billLines(st),
       receiptUrl, receiptFile: receiptFileName(receipt), sentAt: sentOn(month).get(id) || null,
-      whatsapp: text, waLink: waLink(ctx.customer.phone, text), versions,
-      changedSinceFinal: versions.length > 0 && Math.abs(versions[0].closing - st.closing) > 0.009,
+      whatsapp: text, waLink: waLink(ctx.customer.phone, text), versions: versions.map(({ matches, ...version }) => version),
+      changedSinceFinal: versions.length > 0 && !versions[0].matches,
     };
   }
 
@@ -319,7 +341,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   }));
 
   // The receipt link a customer opens from WhatsApp. Its content is in the link itself.
-  app.get('/api/r/:token', (req, res) => {
+  if (!privateMember) app.get('/api/r/:token', (req, res) => {
     const r = decodeReceipt(String(req.params.token).replace(/\.pdf$/, ''));
     if (!r) return res.status(404).type('text/plain').send('Yeh receipt link poora nahi hai. Dairy se nayi receipt mangiye.');
     res.set({
@@ -356,14 +378,8 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
   app.post('/api/bill/:id/finalize', wrap((req, res) => {
     const id = Number(req.params.id);
     const month = String(req.body.month);
-    if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: 'Mahina galat hai' });
-    const b = buildBill(id, month, true);
-    if (!b || b.empty) return res.status(400).json({ error: 'Is mahine ka koi hisaab nahi hai' });
-    const v = (db.prepare('SELECT MAX(version) v FROM bills WHERE customer_id=? AND month=?').get(id, month).v || 0) + 1;
-    db.prepare('INSERT INTO bills (customer_id, month, version, closing, snapshot, finalized_by) VALUES (?,?,?,?,?,?)')
-      .run(id, month, v, b.statement.closing, JSON.stringify(b.statement), actor(req));
-    audit(db, actor(req), 'bill_final', id, { text: `${b.customer.name}: ${month} bill v${v} final (₹${b.statement.closing})` });
-    res.json({ ok: true, version: v });
+    const out = finalizeBill(db, { id, month, today: today(), actor: actor(req) });
+    res.status(out.ok ? 200 : 400).json(out);
   }));
 
   function pendingWithReminders() {
@@ -382,7 +398,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
     for (let i = n - 1; i >= 0; i--) {
       const date = addDays(t, -i);
       const rep = salesReport(db, { from: date, to: date, today: t });
-      days.push({ date, litres: r2(rep.litres), amount: r2(rep.amount), received: r2(rep.received) });
+      days.push({ date, litres: rep.litres, amount: r2(rep.amount), received: r2(rep.received) });
     }
     const month = salesReport(db, { from: `${monthOf(t)}-01`, to: t, today: t });
     const pend = pendingList(db, t);
@@ -392,7 +408,7 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
       milk: { today: days.at(-1).litres, yesterday: days.at(-2).litres },
       money: { today: days.at(-1).amount, yesterday: days.at(-2).amount },
       days,
-      month: { from: `${monthOf(t)}-01`, to: t, litres: r2(month.litres), amount: r2(month.amount), received: r2(month.received) },
+      month: { from: `${monthOf(t)}-01`, to: t, litres: month.litres, amount: r2(month.amount), received: r2(month.received) },
       pending: { total: r2(pend.reduce((s, p) => s + p.due, 0)), customers: pend.length },
       customers: { total: counts.total, active: counts.active || 0 },
     });
@@ -429,17 +445,16 @@ export function createApp(db, { rephrase = createRephraser() } = {}) {
 
   app.get('/api/tasks', wrap((_req, res) => res.json(taskSummary(db.prepare('SELECT * FROM tasks ORDER BY id DESC').all()))));
 
-  app.post('/api/tasks/reset', wrap((_req, res) => {
-    db.exec("DELETE FROM tasks; DELETE FROM sqlite_sequence WHERE name = 'tasks';");
-    res.json({ ok: true });
-  }));
-
-  app.post('/api/demo/reset', wrap((req, res) => {
-    resetDb(db);
-    seedDemo(db, today());
-    audit(db, actor(req), 'demo_reset', null, { text: 'Demo data reset' });
-    res.json({ ok: true });
-  }));
+  if (demoTools) {
+    app.post('/api/tasks/reset', wrap((_req, res) => {
+      tx(db, () => db.exec("DELETE FROM tasks; DELETE FROM sqlite_sequence WHERE name = 'tasks';"));
+      res.json({ ok: true });
+    }));
+    app.post('/api/demo/reset', wrap((req, res) => {
+      seedDemo(db, today(), { reset: true, actor: actor(req) });
+      res.json({ ok: true });
+    }));
+  }
 
   return app;
 }
@@ -452,11 +467,55 @@ function transliterateName(field, spoken, resolve) {
 
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, secureCookies = true, rephrase, now }) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({limit:'100kb'}));
+  app.get('/api/health', (_req,res) => res.json({ok:true}));
+  if (receiptShares) app.get('/api/r/:token', receiptShares.serve);
+  app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
+  const applications = new WeakMap();
+  const draftProofs = createDraftProofs();
+  app.use((req, res, next) => {
+    if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
+    const db = resolveDairy(req.member.businessId);
+    let dairy = applications.get(db);
+    if (!dairy) {
+      dairy = express();
+      if (receiptShares) dairy.use(receiptShares.router({db,member:req.member}));
+      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase}));
+      applications.set(db, dairy);
+    }
+    dairy(req,res,next);
+  });
+  app.use(express.static(path.join(__dirname, '..', 'dist')));
+  return app;
+}
+
+async function startPrivateServer() {
+  const phoneVerifier = createPhoneVerifier();
+  const root = path.resolve(process.env.PRIVATE_DATA_DIR || './data/private');
+  mkdirSync(root, {recursive:true});
+  const central = new DatabaseSync(path.join(root,'identity.sqlite'));
+  const resolver = createBusinessDbResolver(path.join(root,'businesses'));
+  const {createReceiptShares} = await import('./receipt-shares.js');
+  const app = createPrivateApp({
+    identityStore:createIdentityStore(central), resolveDairy:id => resolver.resolve(id),
+    phoneVerifier, receiptShares:createReceiptShares(central),
+  });
+  const server = app.listen(PORT,'0.0.0.0', () => console.log('Private dairy service listening on port ' + PORT));
+  const shutdown = () => server.close(() => { resolver.close(); central.close(); });
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.env.PRIVATE_MODE === 'true') {
+  await startPrivateServer();
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const db = openDb();
   const n = db.prepare('SELECT COUNT(*) n FROM customers').get().n;
-  if (n === 0 && process.env.SEED_DEMO !== 'false') { seedDemo(db); console.log('Loaded demo data.'); }
-  createApp(db).listen(PORT, '0.0.0.0', () => {
+  if (n === 0 && process.env.SEED_DEMO === 'true') { seedDemo(db); console.log('Loaded demo data.'); }
+  createApp(db, { demoTools: process.env.DEMO_TOOLS === 'true' }).listen(PORT, '0.0.0.0', () => {
     console.log(`BolKar DairySathi running on http://localhost:${PORT}`);
   });
 }

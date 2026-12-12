@@ -2,16 +2,10 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
-import { fmtDate, fmtMonth, qtyLabel, qtyShort, rs, slotLabel, weekday } from '../lib/format';
+import { fmtDate, fmtMonth, qtyLabel, qtyShort, rs, slotLabel, weekday, shiftMonth } from '../lib/format';
 import type { CalendarDay, MonthCalendar } from '../lib/types';
 
 const HEAD = ['Ra', 'So', 'Ma', 'Bu', 'Gu', 'Shu', 'Sha'];
-
-const shiftMonth = (m: string, n: number) => {
-  const [y, mo] = m.split('-').map(Number);
-  const d = new Date(Date.UTC(y, mo - 1 + n, 1));
-  return d.toISOString().slice(0, 7);
-};
 
 // A customer who stopped taking milk ("doodh lena band kar diya"): no milk and no charge until restarted.
 const stopped = (d: CalendarDay) => !d.none && d.regularQty === 0 && !d.extras?.length;
@@ -27,12 +21,12 @@ function kind(d: CalendarDay) {
 
 function describe(d: CalendarDay) {
   if (d.none) return 'Is din grahak nahi the.';
-  if (d.skip) return `Doodh band${d.skipBy ? `, ${d.skipBy} ne darj kiya` : ''}. Bill mein credit.`;
+  if (d.skip && !d.extras?.length) return `Doodh band${d.skipBy ? `, ${d.skipBy} ne darj kiya` : ''}. Bill mein credit.`;
   if (stopped(d)) return 'Doodh band tha, jab tak phir shuru na ho. Koi charge nahi.';
-  const parts = [`${qtyLabel(d.qty)} ${slotLabel(d.slot).toLowerCase()}`];
+  const parts = [d.skip ? 'Regular doodh band' : `${qtyLabel(d.qty)} ${slotLabel(d.slot).toLowerCase()}`];
   if (d.qty !== d.regularQty) parts.push(`regular ${qtyLabel(d.regularQty)}`);
   for (const e of d.extras || []) parts.push(`+${qtyLabel(e.qty)} ${e.purpose === 'compensation' ? 'compensation' : 'paid extra'}${e.by ? ` (${e.by})` : ''}`);
-  if (d.notReceived) parts.push('doodh nahi mila, charge hata');
+  if (d.notReceived && !d.skip) parts.push(`nahi mile doodh ka credit, kul ${qtyLabel(d.litres)} mila`);
   if (d.rate) parts.push(`${rs(d.rate)}/L`);
   return parts.join(', ');
 }
@@ -53,7 +47,7 @@ export function MilkCalendar({ id, today, tick }: { id: number; today: string; t
   if (!cal) return <div className="cal-wrap" aria-busy="true" />;
   const lead = new Date(`${cal.days[0].date}T00:00:00Z`).getUTCDay();
   const upTo = cal.days.filter((d) => d.date <= today && !d.none);
-  const litres = upTo.reduce((s, d) => s + (d.notReceived ? 0 : d.litres || 0), 0);
+  const litres = upTo.reduce((s, d) => s + (d.litres || 0), 0);
   const changes = upTo.filter((d) => kind(d) !== 'regular').length;
   const sel = cal.days.find((d) => d.date === picked);
   const canBack = month > cal.start.slice(0, 7);
@@ -90,7 +84,7 @@ export function MilkCalendar({ id, today, tick }: { id: number; today: string; t
               disabled={d.none}
             >
               <span className="cal-n">{Number(d.date.slice(8))}</span>
-              {!d.none && <span className="cal-q num">{d.skip || stopped(d) ? '–' : qtyShort(d.litres || 0)}</span>}
+              {!d.none && <span className="cal-q num">{!d.litres && (d.skip || stopped(d)) ? '-' : qtyShort(d.litres || 0)}</span>}
             </button>
           );
         })}

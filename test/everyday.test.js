@@ -1,34 +1,22 @@
 // Everyday ways of saying things, read by the rules alone: "Amit Sharma ka clear kardo",
 // "total kitne log h", "Amit ne last payment kab kiya". Questions are answered, never saved.
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DEMO_TODAY = '2026-11-28';
-const { openDb } = await import('../server/db.js');
-const { seedDemo } = await import('../server/seed.js');
-const { createApp } = await import('../server/index.js');
-const { parseCommand } = await import('../server/parser.js');
-const { customerSummary } = await import('../server/actions.js');
+import { useTestDairy } from './helpers/test-dairy.js';
+import { parseCommand } from '../server/parser.js';
+import { customerSummary } from '../server/actions.js';
 
-let db;
-let server;
-let base;
+const dairy = useTestDairy({ rephrase: null });
+const { db } = dairy;
+
 const post = async (path, body, who = 'Maa') => {
-  const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
+  const r = await fetch(dairy.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-operator': who }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
 };
 const customers = () => db.prepare('SELECT id, name FROM customers WHERE active=1').all();
 const parse = (t) => parseCommand(t, { customers: customers(), today: '2026-11-28' });
 const idOf = (first) => db.prepare('SELECT id FROM customers WHERE name LIKE ?').get(`${first}%`).id;
-
-before(async () => {
-  db = openDb(':memory:');
-  seedDemo(db, process.env.DEMO_TODAY);
-  server = createApp(db, { rephrase: null }).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${server.address().port}`;
-});
-after(() => server.close());
 
 test('"clear kar do" and "poora payment kar diya": a payment of everything due, after cash or UPI and "haan"', async () => {
   for (const t of ['amit sharma ka clear kardo', 'Amit ka hisaab clear kar do', 'Amit ne poora payment kar diya', 'Amit ne sab baaki chuka diya',
