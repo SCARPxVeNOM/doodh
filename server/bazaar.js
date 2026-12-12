@@ -1,157 +1,246 @@
 import { randomUUID } from 'node:crypto';
 
+const DAY = 24 * 3600_000;
+const LATE_MS = DAY; // a pickup may be reported this long after the deadline
+const MAX_WINDOW_MS = 2 * DAY; // milk spoils
+const CALLS_PER_DAY = 20;
+
 const schema = `
-  CREATE TABLE IF NOT EXISTS bazaar_listings (
-    id TEXT PRIMARY KEY,
-    business_id TEXT NOT NULL,
-    create_key TEXT NOT NULL,
-    direction TEXT NOT NULL CHECK (direction IN ('buy', 'sell')),
-    locality TEXT NOT NULL,
-    quantity_ml INTEGER NOT NULL CHECK (quantity_ml > 0),
-    price_paise_per_litre INTEGER CHECK (price_paise_per_litre >= 0),
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL CHECK (expires_at > created_at),
-    UNIQUE (business_id, create_key)
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 2000;
+  CREATE TABLE IF NOT EXISTS places (
+    business_id TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL, locality TEXT
   ) STRICT;
-  CREATE INDEX IF NOT EXISTS bazaar_owner_expiry ON bazaar_listings (business_id, expires_at);
-  CREATE TABLE IF NOT EXISTS bazaar_pickups (
-    listing_id TEXT NOT NULL REFERENCES bazaar_listings(id),
-    version INTEGER NOT NULL CHECK (version >= 2),
-    operation_key TEXT NOT NULL,
+  CREATE TABLE IF NOT EXISTS consents (account_id TEXT PRIMARY KEY, business_id TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+  CREATE TABLE IF NOT EXISTS suspensions (business_id TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;
+  CREATE TABLE IF NOT EXISTS posts (
+    id TEXT PRIMARY KEY, business_id TEXT NOT NULL, account_id TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('buy','sell')),
+    milk TEXT CHECK (milk IN ('cow','buffalo')), slot TEXT CHECK (slot IN ('morning','evening')),
+    fat REAL CHECK (fat > 0 AND fat < 20),
     quantity_ml INTEGER NOT NULL CHECK (quantity_ml > 0),
-    collected_at INTEGER NOT NULL,
-    PRIMARY KEY (listing_id, version),
-    UNIQUE (listing_id, operation_key)
+    price_paise INTEGER CHECK (price_paise > 0),
+    expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS posts_expiry ON posts(expires_at);
+  CREATE INDEX IF NOT EXISTS posts_owner ON posts(business_id, expires_at);
+  -- Everything that happened to a post, in order. Milk left is always worked out from this list.
+  CREATE TABLE IF NOT EXISTS post_events (
+    post_id TEXT NOT NULL REFERENCES posts(id), version INTEGER NOT NULL CHECK (version >= 2),
+    kind TEXT NOT NULL CHECK (kind IN ('pickup','undo','edit','pause','resume','close')),
+    ml INTEGER, undoes INTEGER, detail TEXT,
+    account_id TEXT NOT NULL, at INTEGER NOT NULL,
+    PRIMARY KEY (post_id, version)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS post_events_account ON post_events(account_id, at);
+  CREATE TABLE IF NOT EXISTS blocks (
+    business_id TEXT NOT NULL, blocked_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (business_id, blocked_id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS calls (
+    business_id TEXT NOT NULL, called_id TEXT NOT NULL, post_id TEXT NOT NULL, at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS calls_day ON calls(business_id, at);
+  CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY, business_id TEXT NOT NULL, reported_id TEXT NOT NULL, post_id TEXT NOT NULL, text TEXT, at INTEGER NOT NULL
+  ) STRICT;
+  -- Same table as the khata's, so saveOnce() works here too.
+  CREATE TABLE IF NOT EXISTS saves (
+    operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now'))
   ) STRICT;
 `;
 
-// Use a version cutoff to reproduce the original result when a caller retries.
-const stateAtVersion = `
-  SELECT l.*, l.quantity_ml - COALESCE(SUM(p.quantity_ml), 0) AS remaining_ml,
-         1 + COUNT(p.version) AS current_version
-  FROM bazaar_listings l
-  LEFT JOIN bazaar_pickups p ON p.listing_id = l.id AND p.version <= ?`;
-const latest = Number.MAX_SAFE_INTEGER;
+export class BazaarError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const fail = (code, message) => { throw new BazaarError(code, message); };
 
-function fail(code, message) {
-  throw Object.assign(new Error(message), { code });
+export function kmBetween(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
 }
 
-function requiredText(value, label) {
-  if (typeof value !== 'string' || !value.trim() || value.trim().length > 200) {
-    fail('INVALID_INPUT', 'Expected ' + label + ' to contain 1 to 200 characters.');
-  }
-  return value.trim();
-}
-
-function integer(value, label, minimum = 1) {
-  if (!Number.isSafeInteger(value) || value < minimum) {
-    fail('INVALID_INPUT', 'Expected an integer ' + label + ' of at least ' + minimum + '.');
-  }
-  return value;
-}
-
-function listing(row, at) {
-  let status = 'open';
-  if (row.remaining_ml === 0) status = 'fulfilled';
-  else if (row.expires_at <= at) status = 'expired';
-  return {
-    id: row.id, direction: row.direction, locality: row.locality, quantityMl: row.quantity_ml,
-    remainingMl: row.remaining_ml, pricePaisePerLitre: row.price_paise_per_litre,
-    createdAt: row.created_at, expiresAt: row.expires_at, version: row.current_version, status,
-  };
-}
-
-// member.businessId must come from the authenticated service, never from a listing payload.
-// A database may be shared with the khata. This store touches only its own tables.
+// member ({ businessId, accountId }) must come from the session, never from a request body.
 export function createBazaarStore(db, { now = Date.now } = {}) {
   db.exec(schema);
-  const byId = db.prepare(stateAtVersion + ' WHERE l.business_id = ? AND l.id = ? GROUP BY l.id');
-  const byCreateKey = db.prepare(stateAtVersion + ' WHERE l.business_id = ? AND l.create_key = ? GROUP BY l.id');
-  const active = db.prepare(stateAtVersion + `
-    WHERE l.business_id = ? AND l.expires_at > ? GROUP BY l.id HAVING remaining_ml > 0
-    ORDER BY l.expires_at, l.id`);
-  const insertListing = db.prepare(`INSERT INTO bazaar_listings
-    (id, business_id, create_key, direction, locality, quantity_ml, price_paise_per_litre, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const findPickup = db.prepare('SELECT * FROM bazaar_pickups WHERE listing_id = ? AND operation_key = ?');
-  const insertPickup = db.prepare(`INSERT INTO bazaar_pickups
-    (listing_id, version, operation_key, quantity_ml, collected_at) VALUES (?, ?, ?, ?, ?)`);
+  const q = (sql) => db.prepare(sql);
+  const eventsOf = q('SELECT * FROM post_events WHERE post_id = ? ORDER BY version');
+  const suspended = (id) => Boolean(q('SELECT 1 FROM suspensions WHERE business_id = ?').get(id));
 
-  // Acquire the writer lock before inspecting the balance. A competing writer
-  // must see the updated version or retry its operation if the database is busy.
-  function write(fn) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+  function view(row) {
+    let left = row.quantity_ml;
+    let version = 1;
+    let held = 'open';
+    const pickups = new Map();
+    for (const e of eventsOf.all(row.id)) {
+      version = e.version;
+      if (e.kind === 'pickup') { pickups.set(e.version, e.ml); left -= e.ml; }
+      if (e.kind === 'undo') left += pickups.get(e.undoes);
+      if (e.kind === 'pause') held = 'paused';
+      if (e.kind === 'resume') held = 'open';
+      if (e.kind === 'close') held = 'closed';
     }
+    const status = held === 'closed' ? 'closed' : left <= 0 ? 'done' : row.expires_at <= now() ? 'expired' : held;
+    return {
+      id: row.id, businessId: row.business_id, accountId: row.account_id, direction: row.direction, milk: row.milk, slot: row.slot,
+      fat: row.fat, quantityMl: row.quantity_ml, leftMl: left, pricePaise: row.price_paise, expiresAt: row.expires_at, version, status,
+    };
   }
+  function own(member, postId) {
+    const row = q('SELECT * FROM posts WHERE id = ? AND business_id = ?').get(postId, member.businessId);
+    return row ? view(row) : fail('NO_POST', 'Yeh post nahi mili.');
+  }
+  function record(member, post, kind, { ml = null, undoes = null, detail = null } = {}) {
+    q('INSERT INTO post_events(post_id,version,kind,ml,undoes,detail,account_id,at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(post.id, post.version + 1, kind, ml, undoes, detail && JSON.stringify(detail), member.accountId, now());
+    return own(member, post.id);
+  }
+  // The owner must have heard the latest balance: someone else in the family may have changed it.
+  function current(member, postId, version) {
+    const post = own(member, postId);
+    if (post.version !== version) fail('STALE', 'Is post mein abhi badlav hua hai.');
+    return post;
+  }
+  const checkWindow = (expiresAt) => {
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now() || expiresAt > now() + MAX_WINDOW_MS) fail('BAD_TIME', 'Samay agle 48 ghante ke andar ka hona chahiye.');
+  };
+  const checkQuantity = (ml) => {
+    if (!Number.isSafeInteger(ml) || ml < 500 || ml > 2_000_000) fail('BAD_QUANTITY', 'Doodh aadha litre se 2,000 litre tak ho sakta hai.');
+  };
+  const checkPrice = (paise) => {
+    if (paise !== null && (!Number.isSafeInteger(paise) || paise < 100 || paise > 100_000)) fail('BAD_PRICE', 'Rate ₹1 se ₹1,000 litre tak ho sakta hai.');
+  };
 
   return {
-    createListing(member, draft) {
-      const owner = requiredText(member?.businessId, 'business ID');
-      const key = requiredText(draft.operationId, 'operation ID');
-      const locality = requiredText(draft.locality, 'locality');
-      const quantity = integer(draft.quantityMl, 'milk quantity in mL');
-      const price = draft.pricePaisePerLitre == null ? null : integer(draft.pricePaisePerLitre, 'price in paise', 0);
-      const expiry = integer(draft.expiresAt, 'expiry in epoch milliseconds');
-      const direction = draft.direction;
-      if (direction !== 'buy' && direction !== 'sell') fail('INVALID_INPUT', 'Choose buy or sell.');
-      return write(() => {
-        const original = byCreateKey.get(1, owner, key);
-        if (original) {
-          if (original.direction !== direction || original.locality !== locality || original.quantity_ml !== quantity ||
-              original.price_paise_per_litre !== price || original.expires_at !== expiry) {
-            fail('OPERATION_CONFLICT', 'This operation ID was already used for a different listing.');
-          }
-          return listing(original, original.created_at);
-        }
-        const at = now();
-        if (expiry <= at) fail('INVALID_INPUT', 'Choose a future deadline.');
-        const id = randomUUID();
-        insertListing.run(id, owner, key, direction, locality, quantity, price, at, expiry);
-        return listing(byId.get(1, owner, id), at);
-      });
+    db,
+    place: (member) => q('SELECT lat, lng, locality FROM places WHERE business_id = ?').get(member.businessId) || null,
+    // About 100 metres is enough to say "2 km door", so nothing finer is kept.
+    setPlace(member, { lat, lng, locality = null }) {
+      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) fail('BAD_PLACE', 'Yeh jagah nahi mili.');
+      const r = (n) => Math.round(n * 1000) / 1000;
+      q(`INSERT INTO places(business_id,lat,lng,locality) VALUES (?,?,?,?)
+        ON CONFLICT DO UPDATE SET lat = excluded.lat, lng = excluded.lng, locality = excluded.locality`)
+        .run(member.businessId, r(lat), r(lng), locality);
+    },
+    consented: (member) => Boolean(q('SELECT 1 FROM consents WHERE account_id = ? AND business_id = ?').get(member.accountId, member.businessId)),
+    consent(member) {
+      q(`INSERT INTO consents(account_id,business_id,at) VALUES (?,?,?)
+        ON CONFLICT DO UPDATE SET business_id = excluded.business_id, at = excluded.at`).run(member.accountId, member.businessId, now());
+    },
+    suspended: (member) => suspended(member.businessId),
+
+    create(member, { direction, milk = null, slot = null, fat = null, quantityMl, pricePaise = null, expiresAt }) {
+      if (!this.place(member) || !this.consented(member)) fail('NOT_JOINED', 'Pehle jagah aur number ki ijazat dijiye.');
+      if (suspended(member.businessId)) fail('SUSPENDED', 'Aapka Bazaar abhi band hai.');
+      checkQuantity(quantityMl);
+      checkPrice(pricePaise);
+      checkWindow(expiresAt);
+      const id = randomUUID();
+      q(`INSERT INTO posts(id,business_id,account_id,direction,milk,slot,fat,quantity_ml,price_paise,expires_at,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, member.businessId, member.accountId, direction, milk, slot, fat, quantityMl, pricePaise, expiresAt, now());
+      return own(member, id);
+    },
+    own,
+    // Posts the owner can still speak about: open, paused, or past the deadline by less than a day.
+    ownPosts(member) {
+      return q('SELECT * FROM posts WHERE business_id = ? AND expires_at > ? ORDER BY expires_at, created_at, id')
+        .all(member.businessId, now() - LATE_MS).map(view).filter((p) => ['open', 'paused', 'expired'].includes(p.status));
+    },
+    // Records at most the milk that is left, which then closes the post.
+    pickup(member, { postId, version, ml }) {
+      const post = current(member, postId, version);
+      if (!['open', 'paused', 'expired'].includes(post.status) || post.expiresAt + LATE_MS <= now()) fail('CLOSED', 'Yeh post band ho chuki hai.');
+      if (!Number.isSafeInteger(ml) || ml <= 0) fail('BAD_QUANTITY', 'Kitne litre, yeh dobara boliye.');
+      return record(member, post, 'pickup', { ml: Math.min(ml, post.leftMl) });
+    },
+    // The newest pickup this person saved that still counts.
+    lastPickup(member) {
+      const e = q(`SELECT e.* FROM post_events e JOIN posts p ON p.id = e.post_id
+        WHERE e.account_id = ? AND p.business_id = ? AND e.kind = 'pickup'
+          AND NOT EXISTS (SELECT 1 FROM post_events u WHERE u.post_id = e.post_id AND u.kind = 'undo' AND u.undoes = e.version)
+        ORDER BY e.at DESC, e.version DESC LIMIT 1`).get(member.accountId, member.businessId);
+      return e ? { postId: e.post_id, version: e.version, ml: e.ml, at: e.at } : null;
+    },
+    undoPickup(member, { postId, version }) {
+      const post = own(member, postId);
+      const events = eventsOf.all(postId);
+      if (!events.some((e) => e.version === version && e.kind === 'pickup') || events.some((e) => e.kind === 'undo' && e.undoes === version)) {
+        fail('NO_PICKUP', 'Yeh entry pehle hi wapas li ja chuki hai.');
+      }
+      return record(member, post, 'undo', { undoes: version });
+    },
+    // kind: pause, resume or close
+    hold(member, { postId, version, kind }) {
+      const post = current(member, postId, version);
+      const from = { pause: ['open'], resume: ['paused'], close: ['open', 'paused'] }[kind];
+      if (!from.includes(post.status)) fail('CLOSED', post.status === 'expired' ? 'Is post ka samay nikal gaya. Nayi post daaliye.' : 'Yeh post pehle hi badal chuki hai.');
+      return record(member, post, kind);
+    },
+    edit(member, { postId, version, quantityMl, pricePaise, expiresAt }) {
+      const post = current(member, postId, version);
+      if (!['open', 'paused'].includes(post.status)) fail('CLOSED', 'Is post ka samay nikal gaya. Nayi post daaliye.');
+      const was = { quantityMl: post.quantityMl, pricePaise: post.pricePaise, expiresAt: post.expiresAt };
+      const to = { quantityMl: quantityMl ?? was.quantityMl, pricePaise: pricePaise ?? was.pricePaise, expiresAt: expiresAt ?? was.expiresAt };
+      checkQuantity(to.quantityMl);
+      checkPrice(to.pricePaise);
+      checkWindow(to.expiresAt);
+      if (to.quantityMl < post.quantityMl - post.leftMl) fail('BELOW_COLLECTED', 'Itna doodh to pehle hi ja chuka hai.');
+      q('UPDATE posts SET quantity_ml = ?, price_paise = ?, expires_at = ? WHERE id = ?').run(to.quantityMl, to.pricePaise, to.expiresAt, postId);
+      return record(member, post, 'edit', { detail: { was, to } });
     },
 
-    confirmPickup(member, command) {
-      const owner = requiredText(member?.businessId, 'business ID');
-      const id = requiredText(command.listingId, 'listing ID');
-      const key = requiredText(command.operationId, 'operation ID');
-      const version = integer(command.expectedVersion, 'listing version');
-      const quantity = integer(command.quantityMl, 'collected milk in mL');
-      return write(() => {
-        const row = byId.get(latest, owner, id);
-        if (!row) fail('LISTING_NOT_FOUND', 'Could not find this listing for this business.');
-        const previous = findPickup.get(id, key);
-        if (previous) {
-          if (previous.quantity_ml !== quantity || previous.version !== version + 1) {
-            fail('OPERATION_CONFLICT', 'This operation ID was already used for a different pickup.');
-          }
-          return listing(byId.get(previous.version, owner, id), previous.collected_at);
-        }
-        const at = now();
-        if (row.expires_at <= at || row.remaining_ml === 0) fail('LISTING_CLOSED', 'This listing has closed.');
-        if (row.current_version !== version) fail('STALE_VERSION', 'Review the current balance before confirming.');
-        if (quantity > row.remaining_ml) fail('EXCEEDS_REMAINING', 'The pickup exceeds the remaining milk.');
-        insertPickup.run(id, version + 1, key, quantity, at);
-        return listing(byId.get(latest, owner, id), at);
-      });
+    // Nearest first. The server keeps coordinates to itself; callers round km before showing it.
+    find(member, { direction, milk = null, km = 5 }) {
+      const here = this.place(member);
+      if (!here || suspended(member.businessId)) return [];
+      return q(`SELECT p.*, l.lat, l.lng FROM posts p JOIN places l ON l.business_id = p.business_id
+          WHERE p.expires_at > ? AND p.direction = ? AND p.business_id <> ?
+            AND (? IS NULL OR p.milk IS NULL OR p.milk = ?)
+            AND NOT EXISTS (SELECT 1 FROM suspensions s WHERE s.business_id = p.business_id)
+            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.business_id = ? AND b.blocked_id = p.business_id) OR (b.business_id = p.business_id AND b.blocked_id = ?))`)
+        .all(now(), direction, member.businessId, milk, milk, member.businessId, member.businessId)
+        .map((row) => ({ ...view(row), km: kmBetween(here, row) }))
+        .filter((p) => p.status === 'open' && p.km <= km)
+        .sort((a, b) => a.km - b.km || a.expiresAt - b.expiresAt);
+    },
+    // Checks everything again at the moment of the call: the post may have closed since it was read out.
+    call(member, postId) {
+      const row = q('SELECT direction FROM posts WHERE id = ?').get(postId);
+      const post = row && this.find(member, { direction: row.direction, km: 10 }).find((p) => p.id === postId);
+      if (!post) fail('GONE', 'Yeh post ab nahi hai.');
+      const since = now() - DAY;
+      const known = q('SELECT 1 FROM calls WHERE business_id = ? AND called_id = ? AND at > ?').get(member.businessId, post.businessId, since);
+      const { n } = q('SELECT count(DISTINCT called_id) AS n FROM calls WHERE business_id = ? AND at > ?').get(member.businessId, since);
+      if (!known && n >= CALLS_PER_DAY) fail('CALL_LIMIT', 'Aaj ke 20 number poore ho gaye. Kal phir koshish kariye.');
+      q('INSERT INTO calls(business_id,called_id,post_id,at) VALUES (?,?,?,?)').run(member.businessId, post.businessId, postId, now());
+      return post;
+    },
+    // Whose post was read out, even if it has closed since.
+    posterOf: (postId) => q('SELECT business_id AS businessId FROM posts WHERE id = ?').get(postId)?.businessId ?? null,
+    block(member, businessId) {
+      if (businessId === member.businessId) fail('SELF', 'Apne aap ko block nahi kar sakte.');
+      q('INSERT INTO blocks(business_id,blocked_id,at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(member.businessId, businessId, now());
+    },
+    blocked: (member) => q('SELECT blocked_id AS id FROM blocks WHERE business_id = ? ORDER BY at DESC, rowid DESC').all(member.businessId).map((r) => r.id),
+    unblock(member, businessId) {
+      q('DELETE FROM blocks WHERE business_id = ? AND blocked_id = ?').run(member.businessId, businessId);
+    },
+    report(member, { postId, text }) {
+      const reported = this.posterOf(postId) || fail('GONE', 'Yeh post nahi mili.');
+      q('INSERT INTO reports(business_id,reported_id,post_id,text,at) VALUES (?,?,?,?,?)').run(member.businessId, reported, postId, text, now());
+    },
+    leave(member) {
+      for (const post of this.ownPosts(member)) record(member, post, 'close');
+      q('DELETE FROM places WHERE business_id = ?').run(member.businessId);
+      q('DELETE FROM consents WHERE business_id = ?').run(member.businessId);
     },
 
-    getOwnListing(member, listingId) {
-      const row = byId.get(latest, requiredText(member?.businessId, 'business ID'), requiredText(listingId, 'listing ID'));
-      return row ? listing(row, now()) : null;
-    },
-
-    listOwnActive(member) {
-      const at = now();
-      return active.all(latest, requiredText(member?.businessId, 'business ID'), at).map((row) => listing(row, at));
+    // For scripts/bazaar-admin.js only.
+    reports: () => q('SELECT * FROM reports ORDER BY id DESC LIMIT 200').all().map((r) => ({ ...r })),
+    suspend(businessId, on) {
+      if (on) q('INSERT INTO suspensions(business_id,at) VALUES (?,?) ON CONFLICT DO NOTHING').run(businessId, now());
+      else q('DELETE FROM suspensions WHERE business_id = ?').run(businessId);
     },
   };
 }
