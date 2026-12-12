@@ -387,6 +387,8 @@ function checks(db, cmd, today) {
 // Answers to questions: shown and spoken straight away, nothing to save.
 const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'ask_ai']);
 
+export const CAUTION = 'Dhyan dijiye, poori baat samajh nahi aayi. Sirf itna likha jayega: ';
+
 export function preview(db, cmd, customers, today, opts = {}) {
   cmd = resolve(db, cmd, today, opts);
   const qs = questions(cmd, customers, today);
@@ -425,7 +427,9 @@ export function preview(db, cmd, customers, today, opts = {}) {
     return info(cmd.due < -0.5 ? `${name} ka hisaab pehle se clear hai, ${fmtRs(-cmd.due)} advance jama hai.` : `${name} ka hisaab pehle se clear hai, kuch baaki nahi.`);
   }
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
-  return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: READ_ONLY.has(cmd.intent) };
+  // Spoken, not only shown: the person may not be looking at the screen.
+  const caution = cmd.unsure && ready && !READ_ONLY.has(cmd.intent) ? CAUTION : '';
+  return { command: cmd, readback: caution + readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: READ_ONLY.has(cmd.intent) };
 }
 
 function notFound(cmd) {
@@ -720,8 +724,8 @@ export function commit(db, cmd, actor, { force = false, today }) {
   const insRate = db.prepare('INSERT INTO rates (customer_id, rate, effective_from, created_by) VALUES (?,?,?,?)');
   const insPayment = db.prepare('INSERT INTO payments (customer_id, date, amount, mode, reference, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)');
   const cid = cmd.customer?.id;
-  // The family log shows what was said and, when Sarvam AI restated it, what it was read as.
-  const src = cmd.text ? (cmd.aiText ? `${cmd.text} (Sarvam AI: ${cmd.aiText})` : cmd.text) : null;
+  // The family log shows what was said and, when the AI restated it, what it was read as.
+  const src = cmd.text ? (cmd.aiText ? `${cmd.text} (AI: ${cmd.aiText})` : cmd.text) : null;
   const note = readback(cmd);
   // What this save created (an undo cancels them) and what it cancelled (an undo brings them back).
   const made = emptySet();
@@ -1121,7 +1125,7 @@ export function customersReadback(rep, { slot = null, filter = null, names = fal
   return say;
 }
 
-// Everything Sarvam AI may use to answer a question no form covers, as plain labelled lines. Its answer
+// Everything the AI may use to answer a question no form covers, as plain labelled lines. Its answer
 // may only use numbers from here (or from the question): it looks things up, it never works out a figure.
 // Phone numbers are left out: they are not needed to answer, and stay on this server.
 export function businessFacts(db, today, { maxCustomers = 200 } = {}) {

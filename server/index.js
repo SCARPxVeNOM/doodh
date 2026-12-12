@@ -21,6 +21,7 @@ import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
 import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
+import { askAi, isDoubtful, isException, needsAi } from './ai-help.js';
 import { finalizeBill } from './final-bill.js';
 import { saveOnce } from './save-once.js';
 
@@ -90,28 +91,29 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     const text = String(req.body.text || '').trim().slice(0, 500);
     if (!text) return res.status(400).json({ error: 'Kuch boliye.' });
     const customers = customersLite();
-    if (!privateMember && parseBazaar(text, { customers, now: Date.now() })) {
-      return res.json({ command: { text, intent: 'bazaar_info', missing: [], customer: null }, readback: 'Bazaar ke liye login kijiye.',
+    const bazaarNeedsLogin = () => res.json({ command: { text, intent: 'bazaar_info', missing: [], customer: null }, readback: 'Bazaar ke liye login kijiye.',
         questions: [], ready: false, readOnly: true, warnings: [], conflicts: [] });
-    }
+    if (!privateMember && parseBazaar(text, { customers, now: Date.now() })) return bazaarNeedsLogin();
     let cmd = parseCommand(text, { customers, today: today() });
-    // Not understood by the rules, or they could not tell which customer it is about: ask Sarvam AI
-    // (if a key is set) to restate it in plain Hinglish, then read that with the same rules. Sarvam's
-    // reading is used only when it leaves fewer questions. The person's own words stay as the source.
+    // Not understood, no clear customer, or a word the rules skip ("agar", "lekin"): ask the AI, if a key
+    // is set, to restate it. Its reading is used when it leaves fewer questions, or when ours is doubtful.
+    // The person's own words stay as the source.
     let aiStatus = null;
     const gaps = (c) => (c.intent === 'unknown' ? Infinity : c.missing.length);
-    const unsure = cmd.intent === 'unknown' || (cmd.missing.includes('customer') && !cmd.candidates?.length);
-    if (unsure) {
-      const r = rephrase ? await rephrase(text, { customers, today: today() }) : { status: 'off' };
-      const again = r.text && !r.status ? parseCommand(r.text, { customers, today: today() }) : null;
-      if (again && gaps(again) < gaps(cmd)) cmd = { ...again, text, aiText: r.text };
-      else if (r.status === 'question' && rephrase.answer) {
-        // A question no form covers ("sabse purana grahak kaun hai?"): Sarvam answers it from the
-        // records, and every number in the answer must be one the records (or the question) hold.
+    if (needsAi(text, cmd)) {
+      const doubtful = isDoubtful(text);
+      if (isException(text)) cmd = { ...cmd, intent: 'unknown', missing: [] }; // "Ramesh ko chhod kar sabko": never Ramesh
+      else if (doubtful) cmd.unsure = true;
+      const ai = await askAi(text, { rephrase, customers, today: today(), now: Date.now() });
+      if (ai.book === 'bazaar' && !privateMember) return bazaarNeedsLogin();
+      if (ai.book === 'khata' && (doubtful || gaps(ai.command) < gaps(cmd))) cmd = ai.command;
+      else if (ai.status === 'question' && rephrase.answer) {
+        // A question no form covers ("sabse purana grahak kaun hai?"): answered from the records,
+        // and every number in the answer must be one the records (or the question) hold.
         const a = await rephrase.answer(text, { facts: businessFacts(db, today()), today: today() });
         if (a.text) cmd = { text, intent: 'ask_ai', missing: [], customer: null, candidates: [], answer: a.text };
         else if (cmd.intent === 'unknown') aiStatus = a.status || 'not-understood';
-      } else if (cmd.intent === 'unknown') aiStatus = r.status === 'question' ? 'not-understood' : r.status || 'not-understood';
+      } else if (cmd.intent === 'unknown') aiStatus = ai.status === 'question' ? 'not-understood' : ai.status || 'not-understood';
     }
     cmd.operationId = randomUUID(); // kept through every question, so this draft can be saved only once
     const out = withReadOnlyData(preview(db, cmd, customers, today(), { actor: actor(req) }), req);

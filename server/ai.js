@@ -66,9 +66,23 @@ export const FORMS = [
   ['Milk and money', 'query_delivery', ['Kal kitna doodh jaana hai?', 'Is mahine <Naam> ko kitna doodh gaya?', 'Is mahine kitna paisa aaya?']],
 ];
 
+// The Bazaar: this dairy or shop trading milk with other shops. Each example must be read by parseBazaar.
+export const BAZAAR_FORMS = [
+  ['Shop has milk to sell', 'bazaar_post', ['20 litre doodh bechna hai kal subah 8 baje tak', '10 litre gaay ka doodh bechna hai 60 rupaye litre']],
+  ['Shop wants to buy milk', 'bazaar_post', ['10 litre doodh kharidna hai aaj shaam tak']],
+  ['Who is selling / buying', 'bazaar_find', ['Doodh kaun bech raha hai?', 'Doodh kaun kharidega?']],
+  ['Shop sold / bought some', 'bazaar_pickup', ['Bazaar mein 10 litre doodh bik gaya', 'Bazaar se 10 litre doodh kharid liya']],
+  ['Left in the post', 'bazaar_balance', ['Bazaar mein kitna doodh bacha hai?']],
+  ['Hide, show, close a post', 'bazaar_hold', ['Post rok do', 'Post phir se chalu karo', 'Post band kar do']],
+  ['Change a post', 'bazaar_edit', ['Post 30 litre kar do', 'Post ka rate 62 kar do']],
+  ['Take back a Bazaar entry', 'bazaar_undo', ['Bazaar wali entry wapas lo']],
+];
+
 const listed = (forms) => forms.map(([label, , ex]) => `- ${`${label}:`.padEnd(27)}${ex.map((e) => `"${e}"`).join(' | ')}`).join('\n');
 const PATTERNS = `Rewrite into ONE of these forms (Roman Hinglish). <Naam> is the customer's name.
-${listed(FORMS)}`;
+${listed(FORMS)}
+Forms for this shop trading milk with OTHER SHOPS. Never use one when a customer's name was said:
+${listed(BAZAAR_FORMS)}`;
 
 const RULES = `You turn what a dairy family member said into one short instruction for their milk-delivery app.
 They may speak any Indian language (Hindi, English, Marathi, Gujarati, Punjabi, Bengali, Odia, Tamil, Telugu, Kannada, Malayalam...) in any script. Always answer in Roman Hinglish (English letters only), never in the script they used.
@@ -87,6 +101,9 @@ Rules:
 - Someone new who wants milk (naye aaye hain, naya ghar, doodh shuru karna hai) is a New customer, even when the name is not in the known list.
 - Use the customer's name as said, without ji, bhaiya, didi, aunty, sahab; if it clearly means one of the known customers, use that name.
 - Only the first instruction if there are several.
+- Milk this shop has left over, must get rid of, or is short of, with no customer named, is for the Bazaar forms.
+- A condition (agar, jab tak), a maybe (shayad), a choice between two things, every other day, or "everyone except" fits none of the forms: reply exactly: UNKNOWN
+- Never pick a customer for "usko", "unko" or "woh": leave the name out.
 - Some other question about this dairy's own customers, milk or money that none of the forms fits (oldest customer, who has the highest rate, who paid by UPI...): reply exactly: QUESTION
 - If it is not about milk delivery, customers, payments, bills or fixing an entry, or you are unsure, reply exactly: UNKNOWN
 Reply with the single rewritten line only: one of the example sentences with the name, date and amount filled in, never a form's label. No quotes, no explanation.`;
@@ -109,6 +126,9 @@ const EXAMPLES = [
   ['ಸಂಜೆ ಯಾರಿಗೆ ಹಾಲು ಹೋಗುತ್ತದೆ?', 'Shaam wale grahak kaun hain?'],
   ['Sabse purana grahak kaun hai?', 'QUESTION'],
   ['Kis kis ka rate 60 se zyada hai?', 'QUESTION'],
+  ['20 litre ka maal shaam tak nikalna hai', '20 litre doodh bechna hai shaam tak'],
+  ['Halwai ka order aaya hai, 30 litre doodh kam pad raha hai', '30 litre doodh kharidna hai'],
+  ['Ramesh ko tabhi dena agar woh phone kare', 'UNKNOWN'],
   ['Suresh ji ko kal se double doodh chahiye', 'UNKNOWN'],
   ['आज मौसम अच्छा है', 'UNKNOWN'],
   ['রমেশকে কাল দুধ দিও না', 'Ramesh ko kal doodh mat dena'],
