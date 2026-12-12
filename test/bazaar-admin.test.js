@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { createBazaarStore } from '../server/bazaar.js';
+import { createIdentityStore } from '../server/identity.js';
+
+test('the admin script lists reports, suspends and restores a business', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'doodh-admin-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const central = new DatabaseSync(path.join(root, 'identity.sqlite'));
+  const market = new DatabaseSync(path.join(root, 'bazaar.sqlite'));
+  const identity = createIdentityStore(central);
+  const bazaar = createBazaarStore(market);
+  const owner = (phone, shopName) => identity.signInVerifiedOwner(phone, { name: shopName, locality: 'Dehradun', shopName }).member;
+  const [asha, bina] = [owner('+919876543210', 'Asha Dairy'), owner('+919876543211', 'Bina Chai')];
+  bazaar.setPlace(asha, { lat: 30, lng: 78 });
+  bazaar.consent(asha);
+  const post = bazaar.create(asha, { direction: 'sell', quantityMl: 5000, expiresAt: Date.now() + 3600_000 });
+  bazaar.report(bina, { postId: post.id, text: 'paani mila hua' });
+  market.close();
+  central.close();
+  const run = (...args) => spawnSync(process.execPath, ['scripts/bazaar-admin.js', ...args], { encoding: 'utf8', env: { ...process.env, PRIVATE_DATA_DIR: root } });
+  assert.match(run('reports').stdout, new RegExp(`Bina Chai reported Asha Dairy \\(${asha.businessId}\\): paani mila hua`));
+  assert.match(run('suspend', asha.businessId).stdout, /Asha Dairy: suspended/);
+  assert.match(run('reports').stdout, /\[suspended\]/);
+  assert.match(run('restore', asha.businessId).stdout, /restored/);
+  assert.equal(run('suspend', 'nobody').status, 1);
+  assert.equal(run().status, 1);
+});

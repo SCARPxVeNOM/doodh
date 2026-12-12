@@ -81,6 +81,18 @@ To try private mode on one computer without Twilio, set `TEST_SMS_CODE` to any s
 
 Family members share one khata. The owner says "Parivaar mein Suresh ko jodo" and gives the phone number; Suresh signs in with that number within 7 days. "Suresh ko app se hatao" ends that access at once, and "sab phone se logout karo" signs a person out everywhere.
 
+### Doodh Bazaar
+
+Signed-in businesses buy and sell milk from the same mic: "20 litre doodh bechna hai, kal subah aath baje tak", "kaun doodh bech raha hai", "aath litre bik gaya", "meri post rok do". Posts live in `bazaar.sqlite` beside `identity.sqlite`, never in a dairy's khata. Back up both. The phone's location works only over HTTPS or on localhost. Without it the owner picks from `server/localities.json`; check those places on a map before launch.
+
+Complaints ("iski report karo") are reviewed by hand:
+
+```bash
+node scripts/bazaar-admin.js reports
+node scripts/bazaar-admin.js suspend <business id>
+node scripts/bazaar-admin.js restore <business id>
+```
+
 ### The live link (Vercel)
 
 https://dairysathi.vercel.app runs this same code: the built UI from Vercel's CDN and the Express
