@@ -34,6 +34,13 @@ test('a refusal, a reply cut short or an empty reply is never read as an instruc
   assert.ok(console.warn.mock.calls.every((c) => !String(c.arguments).includes('test-key')));
 });
 
+test('a badly pasted key never reaches the log', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const apiKey = 'secret\nkey';
+  assert.deepEqual(await createRephraser({ provider: 'gemini', apiKey })('kuch bhi', { customers: [], today: '2026-12-14' }), { status: 'unavailable' });
+  assert.doesNotMatch(String(warn.mock.calls[0].arguments), /secret/);
+});
+
 test('Gemini is used when its key is set, else Sarvam AI, else neither', (t) => {
   const { GEMINI_API_KEY: g, SARVAM_API_KEY: s } = process.env;
   t.after(() => { for (const [k, v] of Object.entries({ GEMINI_API_KEY: g, SARVAM_API_KEY: s })) if (v === undefined) delete process.env[k]; else process.env[k] = v; });

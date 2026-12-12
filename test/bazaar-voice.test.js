@@ -451,7 +451,8 @@ const lines = (table, asked = []) => async (text) => { asked.push(text); return 
 test('an unusual Bazaar sentence is restated, read back, and saved only after "haan"', async (t) => {
   const asked = [];
   const { asha, bazaar } = await setup(t, { rephrase: lines({ '20 litre ka maal nikalna hai shaam 6 baje tak': '20 litre doodh bechna hai shaam 6 baje tak' }, asked) });
-  const card = await asha.say('20 litre ka maal nikalna hai shaam 6 baje tak');
+  assert.equal((await asha.say('20 litre ka maal nikalna hai shaam 6 baje tak')).questions[0].field, 'book');
+  const card = await asha.say('Bazaar ka');
   assert.equal(card.command.aiText, '20 litre doodh bechna hai shaam 6 baje tak');
   assert.match(card.readback, /^Bazaar mein: 20 litre doodh bechna hai/);
   assert.equal(bazaar.ownPosts(asha.member).length, 0);
@@ -473,7 +474,8 @@ test('the AI is asked once for a sentence, even when it ends up with the khata',
 test('a new, unusual sentence in the middle of a question also reaches the AI', async (t) => {
   const { asha } = await setup(t, { rephrase: lines({ 'aaj mere yahan doodh kam pad gaya hai': 'doodh kharidna hai' }) });
   assert.equal((await asha.say('doodh bechna hai')).questions[0].field, 'ml');
-  const card = await asha.say('aaj mere yahan doodh kam pad gaya hai');
+  await asha.say('aaj mere yahan doodh kam pad gaya hai');
+  const card = await asha.say('Bazaar ka');
   assert.equal(card.command.direction, 'buy');
 });
 
@@ -481,4 +483,19 @@ test('a Bazaar sentence with "agar" warns aloud that the condition is not kept',
   const { asha } = await setup(t);
   const card = await asha.say('agar baarish ho to 20 litre doodh bechna hai kal subah 8 baje tak');
   assert.match(card.readback, /^Dhyan dijiye, .*Sirf itna likha jayega: Bazaar mein: 20 litre/);
+});
+
+test('the caution lasts through "khata ya Bazaar?" and a search that becomes a post', async (t) => {
+  const { asha } = await setup(t);
+  await asha.say('Kamla ko 20 litre doodh bechna hai shaam 6 baje tak lekin paise pehle');
+  assert.match((await asha.say('Bazaar ka')).readback, /^Dhyan dijiye/);
+  await asha.fresh('kaun doodh bech raha hai shayad 10 litre');
+  await asha.say('haan');
+  await asha.say('haan');
+  assert.match((await asha.say('shaam 6 baje')).readback, /^Dhyan dijiye/);
+});
+
+test('"gaay ka doodh chhod kar" is not posted as gaay ka doodh', async (t) => {
+  const { asha } = await setup(t);
+  assert.equal((await asha.say('gaay ka doodh chhod kar 20 litre doodh bechna hai shaam 6 baje tak')).command.intent, 'unknown');
 });

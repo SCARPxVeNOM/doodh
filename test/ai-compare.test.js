@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { isException } from '../server/ai-help.js';
 import { compare, mark } from '../scripts/ai-compare.js';
 
 const sentences = JSON.parse(readFileSync(new URL('../scripts/ai-sentences.json', import.meta.url), 'utf8'));
@@ -10,7 +11,7 @@ test('the comparison counts right, asked again and wrong separately', async () =
   const refuse = await run(async () => ({ status: 'not-understood' }));
   const impossible = sentences.filter((s) => !s.want).length;
   assert.deepEqual(refuse, { right: impossible, asked: sentences.length - impossible, wrong: 0, failed: 0 });
-  assert.equal((await run(async () => ({ status: 'unavailable' }))).failed, sentences.length);
+  assert.equal((await run(async () => ({ status: 'unavailable' }))).failed, sentences.filter((s) => !isException(s.say)).length);
   const khata = { intent: 'payment', customer: { name: 'Amit Sharma' }, amount: 500 };
   const want = { intent: 'payment', customer: 'Amit Sharma', amount: 500 };
   assert.equal(mark(want, { command: khata }), 'right');

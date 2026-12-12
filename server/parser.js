@@ -298,10 +298,11 @@ function listQuestion(sk, { today, q, pastTense, slot, addSaid }) {
   return null;
 }
 
-const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha'].map(skel));
+const STOP_FOR_NAME = new Set(['ko', 'ka', 'ki', 'ke', 'ne', 'se', 'ji', 'bhaiya', 'bhai', 'aunty', 'anti', 'uncle', 'didi', 'wale', 'vale', 'wali', 'sahab', 'saab', 'madam', 'mam', 'sir', 'ghar', 'yahan', 'yaha', 'agar', 'lekin'].map(skel));
 
 // Words that sit before "ko / ka / ne / se" but are never a person: "kal ko", "13 tareekh ko", "UPI se".
 export const NOT_A_NAME = new Set([
+  'agar', 'yadi', 'lekin',
   ...Object.values(P).flatMap((list) => list.flatMap((ph) => ph.split(' '))),
   ...Object.keys(NUM_WORDS).map(skel),
   ...MONTH_SKEL.keys(),
@@ -629,7 +630,7 @@ function firstDeliveryDate(sk, today, defaultDate = null) {
 
 /* ---------------- Customers ---------------- */
 
-function lev(a, b) {
+export function lev(a, b) {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
   for (let i = 1; i <= a.length; i++) {

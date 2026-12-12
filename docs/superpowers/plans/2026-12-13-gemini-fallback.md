@@ -1263,6 +1263,16 @@ In the browser at phone size, signed in with the test SMS code on localhost: one
 
 During the two-phone test, note every sentence the app got wrong, replace the names with invented ones, and add it to `ai-sentences.json` until there are 100.
 
+## Changed after the review
+
+The review of Tasks 1 to 4 found that the code above was not safe enough. The committed code differs from this plan here:
+
+- A customer the AI picks is checked against the exact word that was said, in any Indian script. If unclear, the app asks "Kis grahak?" instead of refusing.
+- A Bazaar post or sale suggested by the AI always asks "khata ya Bazaar?". Stopped grahaks count as grahaks.
+- "Chhod kar sabko" never reaches the AI. Customers named Shiva, Magar or Sayyad, and "purana rate chhod kar", are no longer mistaken for it.
+- The careful read-back also covers final bills and every Bazaar path, and a lost amount said in words.
+- A clear question with "ya" in it stays with the rules. A new grahak gets only a name that was said. A badly pasted key is never logged.
+
 ## Not in this plan
 
 - Gemini's live voice, and Gemini or Sarvam AI for hearing. Those change how the app hears; this changes how it understands.

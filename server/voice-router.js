@@ -32,7 +32,7 @@ const REGULAR = /^(?:roj|rojana|har|nahi|nahin|mat|unko|usko|inko|isko|kita?n[ai
 const TITLE = /^(?:ji|bai|baia|didi|anti|uncle|sahab|sab)$/;
 const PERSON_NEXT = /^(?:ko|ka|ki|ke|ne|se)$/;
 
-const isSmall = (w) => NOT_A_NAME.has(w) || [SMALL, BAZAAR, POST, MILK, COW, BUFFALO, SELL, BUY, WANT, OTHER_GOODS, KHATA, MONEY, RATE, LITRE, REGULAR].some((re) => re.test(w)) || numAt([w], 0) !== null;
+export const isSmall = (w) => NOT_A_NAME.has(w) || [SMALL, BAZAAR, POST, MILK, COW, BUFFALO, SELL, BUY, WANT, OTHER_GOODS, KHATA, MONEY, RATE, LITRE, REGULAR].some((re) => re.test(w)) || numAt([w], 0) !== null;
 
 // A grahak said by name. An everyday word is a name only when it is spelt the same and "ko / ka / ne" follows: "Diya ko", not "das litre diya".
 export function namedIn(sk, people) {

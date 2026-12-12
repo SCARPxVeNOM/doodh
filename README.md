@@ -249,7 +249,9 @@ See `.env.example`.
 The rules read every sentence first. The AI is asked only when they do not understand it, cannot tell whose it
 is, or meet a word they would skip ("agar", "lekin", "shayad"). It restates the sentence, for the khata or the
 Bazaar, and the rules read that line. It never saves or calculates anything:
-- A number or a grahak's name the person did not say is refused. A named grahak is never sent to the Bazaar.
+- A number the person did not say is refused. If it is not clear which grahak was named, the app asks, offering the AI's guess.
+- A named grahak is never sent to the Bazaar, and a Bazaar post the AI suggests always asks "khata ya Bazaar?" first.
+- "Everyone except Ramesh" cannot be written yet: the app says it did not understand, without asking the AI.
 - A sentence only partly understood says so aloud: "Dhyan dijiye, poori baat samajh nahi aayi. Sirf itna likha jayega: …"
 - The AI is sent the sentence (with any phone number in it) and the dairy's customer names. An open question also sends
   the short summary of records described below. Gemini is told not to store requests (`store: false`). On a free

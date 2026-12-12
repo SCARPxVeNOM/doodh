@@ -156,6 +156,8 @@ export function createRephraser({
   if (!apiKey && !client) return null;
   const { name, connect } = PROVIDERS[provider];
   const ai = client || connect(apiKey);
+  // A badly pasted key can be quoted back in an error: never log it.
+  const failed = (e) => console.warn(`${name} unavailable: ${e?.statusCode || ''} ${apiKey && String(e?.message).includes(apiKey.trim()) ? 'the key in .env is not valid' : e?.message || e}`.trim());
   const cache = new Map();
   const usage = { calls: 0, input: 0, output: 0 }; // tokens since start, for the cost estimate
   let day = '';
@@ -195,7 +197,7 @@ export function createRephraser({
         line = await ask();
       }
     } catch (e) {
-      console.warn(`${name} unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
+      failed(e);
       return { status: 'unavailable' }; // not cached: the next try may work
     }
 
@@ -238,7 +240,7 @@ export function createRephraser({
       usage.output += res.usage?.completion_tokens || 0;
       line = String(res.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().replace(/^["“']+|["”']+$/g, '').slice(0, 400);
     } catch (e) {
-      console.warn(`${name} unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
+      failed(e);
       return { status: 'unavailable' };
     }
     let out;

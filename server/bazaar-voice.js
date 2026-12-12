@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import express from 'express';
 import { BazaarError, kmBetween } from './bazaar.js';
 import { CAUTION, lastSave } from './actions.js';
-import { askAi, isDoubtful, needsAi } from './ai-help.js';
+import { askAi, isDoubtful, isException, needsAi } from './ai-help.js';
 import { todayIST } from './dates.js';
 import { parseFamily } from './family-voice.js';
 import { normalise, parseCommand, transliterate } from './parser.js';
@@ -348,7 +348,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     request(cmd, a) {
       const agreed = yesOrNo(a);
       if (!agreed) return agreed === null ? null : { ...cmd, intent: 'bazaar_info', say: 'Theek hai.' };
-      return { text: cmd.text, intent: 'bazaar_post', customer: null, missing: [], operationId: cmd.operationId, direction: cmd.direction === 'sell' ? 'buy' : 'sell', milk: cmd.milk, ml: cmd.ml };
+      return { text: cmd.text, intent: 'bazaar_post', customer: null, missing: [], operationId: cmd.operationId, direction: cmd.direction === 'sell' ? 'buy' : 'sell', milk: cmd.milk, ml: cmd.ml, unsure: cmd.unsure };
     },
     business(cmd, { value, spoken, member }) {
       if (spoken == null) return { ...cmd, business: value };
@@ -445,15 +445,17 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   async function begin(req, res, next, text) {
     const { member } = req;
     let command = understand(req, text);
+    if (command && isException(text)) command = null; // "gaay ka doodh chhod kar": never gaay ka
     if (text && !parseFamily(text) && (!command || isDoubtful(text))) {
       const db = resolveDairy(member.businessId);
       const customers = db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
       const today = todayIST();
-      if (command || needsAi(text, parseCommand(text, { customers, today }))) {
-        req.ai = await askAi(text, { rephrase: aiFor(db), customers, openPosts: ownPosts(member), today, now: now() });
+      const looking = ['bazaar_find', 'bazaar_balance', 'bazaar_info'].includes(command?.intent); // changes nothing
+      if (command ? !looking : needsAi(text, parseCommand(text, { customers, today }))) {
+        req.ai = await askAi(text, { rephrase: aiFor(db), customers, known: grahaks(member), openPosts: ownPosts(member), today, now: now() });
         if (req.ai.book === 'bazaar') command = { ...req.ai.command, operationId: randomUUID() };
-        else if (command) command.unsure = true;
       }
+      if (command && req.ai?.book !== 'bazaar') command.unsure = true;
     }
     if (!command) return toKhata(req, text, next);
     res.json(signed(req, preview(command, member)));
@@ -475,7 +477,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     else if (field === 'book') {
       const book = value ?? (said(spoken, /\b(?:bajar|mandi|market)\b/) ? 'bazaar' : said(spoken, /\b(?:grahak|kat[ae]|customer)/) ? 'khata' : null);
       if (book === 'khata') return toKhata(req, cmd.text, next);
-      if (book === 'bazaar') shown = preview({ ...cmd.then, operationId: cmd.operationId }, member);
+      if (book === 'bazaar') shown = preview({ ...cmd.then, unsure: cmd.unsure || cmd.then.unsure, operationId: cmd.operationId }, member);
     } else {
       const then = answers[field](cmd, { value, spoken, text, details: milkDetails(text, now()), member });
       shown = then && preview(then, member);

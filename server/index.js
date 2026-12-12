@@ -21,7 +21,7 @@ import { billLines, whatsappText, reminderText, waLink } from './bill.js';
 import { receiptData, encodeReceipt, decodeReceipt, receiptPdf, receiptFileName } from './receipt.js';
 import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
-import { askAi, isDoubtful, isException, needsAi } from './ai-help.js';
+import { askAi, isException, mayAnswer, mayMisread, needsAi } from './ai-help.js';
 import { finalizeBill } from './final-bill.js';
 import { saveOnce } from './save-once.js';
 
@@ -101,13 +101,14 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     let aiStatus = null;
     const gaps = (c) => (c.intent === 'unknown' ? Infinity : c.missing.length);
     if (needsAi(text, cmd)) {
-      const doubtful = isDoubtful(text);
-      if (isException(text)) cmd = { ...cmd, intent: 'unknown', missing: [] }; // "Ramesh ko chhod kar sabko": never Ramesh
+      const doubtful = mayMisread(text, cmd);
+      const open = mayAnswer(cmd);
+      if (isException(text)) cmd = { text, intent: 'unknown', missing: [], customer: null, candidates: [] }; // "Ramesh ko chhod kar sabko": never Ramesh
       else if (doubtful) cmd.unsure = true;
       const ai = req.ai ?? await askAi(text, { rephrase, customers, today: today(), now: Date.now() }); // the Bazaar may have asked already
       if (ai.book === 'bazaar' && !privateMember) return bazaarNeedsLogin();
       if (ai.book === 'khata' && (doubtful || gaps(ai.command) < gaps(cmd))) cmd = ai.command;
-      else if (ai.status === 'question' && rephrase.answer) {
+      else if (ai.status === 'question' && rephrase.answer && open) {
         // A question no form covers ("sabse purana grahak kaun hai?"): answered from the records,
         // and every number in the answer must be one the records (or the question) hold.
         const a = await rephrase.answer(text, { facts: businessFacts(db, today()), today: today() });
