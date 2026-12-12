@@ -79,7 +79,7 @@ export async function askAi(text, { rephrase, customers, known = customers, open
   if (!rephrase) return { status: 'off' };
   if (isException(text)) return { status: 'not-understood' }; // no form can hold "everyone except"
   const r = await rephrase(text, { customers, today });
-  if (!r.text) return { status: r.status };
+  if (!r.text) return { status: r.status, refused: r.refused };
   const line = r.text;
   const { sk } = normalise(asHindi(text));
   const keep = (cmd) => ({ ...cmd, text, aiText: line, ...((isDoubtful(text) || lostFigure(asHindi(text), line)) && { unsure: true }) });
@@ -94,5 +94,5 @@ export async function askAi(text, { rephrase, customers, known = customers, open
   }
   const khata = parseCommand(line, { customers, today });
   const checked = khata.intent === 'unknown' ? null : checkNames(sk, khata, customers);
-  return checked ? { book: 'khata', command: keep(checked) } : { status: 'not-understood' };
+  return checked ? { book: 'khata', command: keep(checked) } : { status: 'not-understood', refused: line };
 }

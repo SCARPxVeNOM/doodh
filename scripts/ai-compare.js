@@ -20,16 +20,22 @@ export function mark(want, out) {
   return got.intent === want.intent && !got.customer && want.customer ? 'asked' : 'wrong';
 }
 
-export async function compare(rephrase, { say = console.log, sentences = SENTENCES } = {}) {
+export async function compare(rephrase, { say = console.log, sentences = SENTENCES, wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
   const count = { right: 0, asked: 0, wrong: 0, failed: 0 };
   const times = [];
   for (const { say: text, want } of sentences) {
-    const started = Date.now();
-    const out = await askAi(text, { rephrase, customers, today: '2026-12-14', now: Date.parse('2026-12-14T04:30:00Z') });
-    times.push(Date.now() - started);
+    let out;
+    // A free key allows only a few requests a minute: wait and ask again.
+    for (let tries = 0; tries < 5; tries++) {
+      const started = Date.now();
+      out = await askAi(text, { rephrase, customers, today: '2026-12-14', now: Date.parse('2026-12-14T04:30:00Z') });
+      if (out.status !== 'unavailable') { times.push(Date.now() - started); break; }
+      say('  (waiting 20 seconds for the limit)');
+      await wait(20_000);
+    }
     const result = mark(want, out);
     count[result]++;
-    if (result !== 'right') say(`  ${result.padEnd(6)} "${text}" → ${out.command?.aiText ?? out.status}`);
+    if (result !== 'right') say(`  ${result.padEnd(6)} "${text}" → ${out.command?.aiText ?? [out.status, out.refused].filter(Boolean).join(': ')}`);
   }
   times.sort((a, b) => a - b);
   say(`${rephrase.provider} (${rephrase.model}): ${count.right} right, ${count.asked} asked again, ${count.wrong} WRONG, ${count.failed} failed, of ${sentences.length}. `

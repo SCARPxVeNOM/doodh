@@ -48,7 +48,7 @@ test('the AI cannot swap one grahak for another, or pick between two', async () 
   assert.deepEqual(asksWho(await help('Suresh Kumar to gaon nikal liye', 'Amit Kumar ka doodh band kar do', two)), ['Amit Kumar']);
   assert.deepEqual(asksWho(await help('Rameshwar ke yahan taala rahega kal', 'Ramesh Gupta ko kal doodh mat dena', two.filter((c) => c.id !== 2))), ['Ramesh Gupta']);
   assert.equal((await help('kal Sharma ji ke yahan taala hai', 'Amit Sharma ko kal doodh mat dena')).command.customer.name, 'Amit Sharma');
-  assert.deepEqual(await help('Ramesh wali entry galti se chadh gayi kaat do', 'abhi wala wapas lo'), { status: 'not-understood' }, 'a name that was said is never dropped');
+  assert.equal((await help('Ramesh wali entry galti se chadh gayi kaat do', 'abhi wala wapas lo')).status, 'not-understood', 'a name that was said is never dropped');
 });
 
 test('a new grahak gets only the name that was said', async () => {
