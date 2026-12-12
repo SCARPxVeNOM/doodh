@@ -80,7 +80,7 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
   app.get('/api/meta', (_req, res) => res.json({
     today: today(), version: getVersion(db), demoTools,
     business: business(),
-    ai: { enabled: Boolean(rephrase), provider: 'Sarvam AI', model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
+    ai: { enabled: Boolean(rephrase), provider: rephrase?.provider ?? null, model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
   }));
   app.get('/api/version', (_req, res) => res.json({ version: getVersion(db) }));
 

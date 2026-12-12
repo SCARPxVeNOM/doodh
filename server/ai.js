@@ -1,25 +1,31 @@
-// Optional Sarvam AI backup for sentences the rules do not understand.
+// Optional AI backup for sentences the rules do not understand: Gemini if GEMINI_API_KEY is set,
+// else Sarvam AI if SARVAM_API_KEY is. One of them, never both.
 //
-// Sarvam does not decide anything. It only restates what the person said in the plain Hinglish
+// The AI does not decide anything. It only restates what the person said in the plain Hinglish
 // the rules already understand ("Ramesh ji ke ghar kal koi nahi hoga" → "Ramesh ko kal doodh mat
 // dena"). The rules then read the name, dates and amounts as usual, the family hears the
 // read-back, and nothing is saved without their "haan". A restatement that adds a number the
 // person never said is refused.
 //
 // A question that none of the forms covers ("sabse purana grahak kaun hai?") gets a second call:
-// Sarvam answers it from a short summary of the records. Questions only, never a save, and an
+// the AI answers it from a short summary of the records. Questions only, never a save, and an
 // answer with a number that is not in the records or the question is refused.
 //
-// Without SARVAM_API_KEY this module is off and the app works exactly as before.
+// Without a key this module is off and the app works on its rules.
 import { SarvamAIClient } from 'sarvamai';
+import { createGemini } from './gemini.js';
 import { spokenNumbers } from './parser.js';
 
 // Letters from Indian scripts (Devanagari to Malayalam, U+0900–U+0D7F) in a reply mean it is not Roman Hinglish.
 const NOT_ROMAN = /[\u0900-\u0D7F]/;
-const MODEL = 'sarvam-105b-conversations'; // the dialogue model: no reasoning step, answers in well under a second
+const PROVIDERS = {
+  gemini: { name: 'Gemini', key: 'GEMINI_API_KEY', model: 'gemini-3.5-flash-lite', connect: (apiKey) => createGemini({ apiKey }) },
+  // The dialogue model: no reasoning step, answers in well under a second.
+  sarvam: { name: 'Sarvam AI', key: 'SARVAM_API_KEY', model: 'sarvam-105b-conversations', connect: (apiKey) => new SarvamAIClient({ apiSubscriptionKey: apiKey }) },
+};
 
 // Every form the rules read, one per database action. Each example must parse to its intent with
-// <Naam> filled in (test/ai-forms.test.js checks this), so whatever Sarvam picks, the rules can read it.
+// <Naam> filled in (test/ai-forms.test.js checks this), so whatever the AI picks, the rules can read it.
 export const FORMS = [
   // Delivery: add, change and take back
   ['Stop milk', 'skip', ['<Naam> ko kal doodh mat dena', '<Naam> ko 13 se 15 tak doodh mat dena', '<Naam> ko agle 3 din doodh mat dena']],
@@ -60,8 +66,9 @@ export const FORMS = [
   ['Milk and money', 'query_delivery', ['Kal kitna doodh jaana hai?', 'Is mahine <Naam> ko kitna doodh gaya?', 'Is mahine kitna paisa aaya?']],
 ];
 
+const listed = (forms) => forms.map(([label, , ex]) => `- ${`${label}:`.padEnd(27)}${ex.map((e) => `"${e}"`).join(' | ')}`).join('\n');
 const PATTERNS = `Rewrite into ONE of these forms (Roman Hinglish). <Naam> is the customer's name.
-${FORMS.map(([label, , ex]) => `- ${`${label}:`.padEnd(27)}${ex.map((e) => `"${e}"`).join(' | ')}`).join('\n')}`;
+${listed(FORMS)}`;
 
 const RULES = `You turn what a dairy family member said into one short instruction for their milk-delivery app.
 They may speak any Indian language (Hindi, English, Marathi, Gujarati, Punjabi, Bengali, Odia, Tamil, Telugu, Kannada, Malayalam...) in any script. Always answer in Roman Hinglish (English letters only), never in the script they used.
@@ -119,21 +126,23 @@ const digits = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(
 
 /** Returns null when no key is set, so callers can say "key not set". */
 export function createRephraser({
-  apiKey = process.env.SARVAM_API_KEY,
+  provider = process.env.GEMINI_API_KEY ? 'gemini' : 'sarvam',
+  apiKey = process.env[PROVIDERS[provider].key],
   dailyLimit = Number(process.env.AI_DAILY_LIMIT) || 200,
   timeoutInSeconds = 6,
-  model = MODEL,
+  model = PROVIDERS[provider].model,
   client,
 } = {}) {
   if (!apiKey && !client) return null;
-  const sarvam = client || new SarvamAIClient({ apiSubscriptionKey: apiKey });
+  const { name, connect } = PROVIDERS[provider];
+  const ai = client || connect(apiKey);
   const cache = new Map();
   const usage = { calls: 0, input: 0, output: 0 }; // tokens since start, for the cost estimate
   let day = '';
   let used = 0;
 
   async function rephrase(text, { customers = [], today }) {
-    const key = text.toLowerCase();
+    const key = `${text.toLowerCase()}\n${customers.map((c) => c.name).join()}`; // the names shape the reply
     if (cache.has(key)) return cache.get(key);
     if (day !== today) { day = today; used = 0; }
     if (used >= dailyLimit) return { status: 'unavailable', reason: 'daily limit' };
@@ -145,7 +154,7 @@ export function createRephraser({
       { role: 'user', content: text },
     ];
     const ask = async () => {
-      const res = await sarvam.chat.completions({
+      const res = await ai.chat.completions({
         model,
         temperature: 0, // the same sentence gets the same restatement
         max_tokens: 80,
@@ -166,7 +175,7 @@ export function createRephraser({
         line = await ask();
       }
     } catch (e) {
-      console.warn(`Sarvam AI unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
+      console.warn(`${name} unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
       return { status: 'unavailable' }; // not cached: the next try may work
     }
 
@@ -185,7 +194,7 @@ export function createRephraser({
   }
 
   // A question no form covers, answered from the records. Every number in the answer must be in
-  // the facts or in the question: Sarvam looks things up, it never works out a new figure.
+  // the facts or in the question: the AI looks things up, it never works out a new figure.
   const answers = new Map();
   rephrase.answer = async (text, { facts, today }) => {
     const key = `${text.toLowerCase()}\n${facts}`;
@@ -195,7 +204,7 @@ export function createRephraser({
     used++;
     let line;
     try {
-      const res = await sarvam.chat.completions({
+      const res = await ai.chat.completions({
         model,
         temperature: 0,
         max_tokens: 160,
@@ -209,7 +218,7 @@ export function createRephraser({
       usage.output += res.usage?.completion_tokens || 0;
       line = String(res.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().replace(/^["“']+|["”']+$/g, '').slice(0, 400);
     } catch (e) {
-      console.warn(`Sarvam AI unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
+      console.warn(`${name} unavailable: ${e?.statusCode || ''} ${e?.message || e}`.trim());
       return { status: 'unavailable' };
     }
     let out;
@@ -224,6 +233,7 @@ export function createRephraser({
     return out;
   };
 
+  rephrase.provider = name;
   rephrase.model = model;
   rephrase.usage = usage;
   rephrase.today = () => ({ used, dailyLimit });
