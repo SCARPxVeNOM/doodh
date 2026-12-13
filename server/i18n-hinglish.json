@@ -508,5 +508,7 @@
  "{slot} delivery, {day} {date}": "{slot} ki delivery, {day} {date}",
  "{used} of {limit} calls today": "aaj {limit} mein se {used} call",
  "¼ L": "Paav",
- "“{reply}” did not answer it. Pick below or say it again.": "“{reply}” se jawab nahi mila. Neeche se chuniye ya dobara boliye."
+ "“{reply}” did not answer it. Pick below or say it again.": "“{reply}” se jawab nahi mila. Neeche se chuniye ya dobara boliye.",
+ "The room is noisy. Tap the mic when you want to speak, or hold it while you talk.": "Yahan bahut shor hai. Bolna ho tab mic dabaiye, ya bolte waqt mic dabaye rakhiye.",
+ "Tap the mic and speak, or hold it while you talk": "Mic dabakar boliye, ya bolte waqt dabaye rakhiye"
 }

@@ -345,17 +345,40 @@ export default function Speak({ signedIn, meta, notify, refresh, go, app, docked
     stopSpeaking();
   }
 
-  function onMic() {
+  function onMic(opts: { hold?: boolean } = {}) {
     if (voice.state === 'listening' || voice.state === 'starting') { voice.stop(); return; }
     handsFree.current = true;
     task.begin();
     const p = previewRef.current;
     const q = p?.questions.find((x) => !x.soft) || p?.questions[0];
-    if (q) voice.listen(heard((said) => answerSpoken(q.field, said)));
-    else if (p?.ready && !p.readOnly && !p.conflicts.length) voice.listen(heard(confirmSpoken));
-    else if (p?.command.intent === 'bill_all' && !p.command.send && p.bills?.list.some((r) => r.waLink)) voice.listen(heard(sendAllSpoken));
-    else voice.listen(heard(send));
+    if (q) voice.listen(heard((said) => answerSpoken(q.field, said)), opts);
+    else if (p?.ready && !p.readOnly && !p.conflicts.length) voice.listen(heard(confirmSpoken), opts);
+    else if (p?.command.intent === 'bill_all' && !p.command.send && p.bills?.list.some((r) => r.waLink)) voice.listen(heard(sendAllSpoken), opts);
+    else voice.listen(heard(send), opts);
   }
+
+  // Tap: the mic listens and ends by itself when the person stops. Hold: it listens for as long as the
+  // button is held, and sends on letting go. That is the way in a crowded hall, where the room never
+  // goes quiet.
+  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; holding: boolean; justHeld: boolean }>({ holding: false, justHeld: false });
+  const micPress = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0 || voice.state === 'listening' || voice.state === 'starting') return;
+      clearTimeout(press.current.timer);
+      press.current.timer = setTimeout(() => { press.current.holding = true; onMic({ hold: true }); }, 350);
+    },
+    onPointerUp: () => {
+      clearTimeout(press.current.timer);
+      if (!press.current.holding) return;
+      press.current.holding = false;
+      press.current.justHeld = true; // the click that follows letting go must not start it again
+      voice.stop();
+    },
+    onPointerCancel: () => micPress.onPointerUp(),
+    onPointerLeave: () => { if (press.current.holding) micPress.onPointerUp(); else clearTimeout(press.current.timer); },
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(), // a long press on a phone opens no menu
+    onClick: () => { if (press.current.justHeld) { press.current.justHeld = false; return; } onMic(); },
+  };
 
   function onType(e: React.FormEvent) {
     e.preventDefault();
@@ -408,7 +431,7 @@ export default function Speak({ signedIn, meta, notify, refresh, go, app, docked
                 : voice.state === 'thinking' ? t('Understanding…') : t('Say: “Go to Speak”, “Open Ramesh\'s page”…'))}
           </p>
           <span className="wave" aria-hidden="true">{WAVE}</span>
-          <button className="mic dock-mic" data-state={micState} onClick={onMic} aria-label={listening ? t('Stop listening') : t('Tap the mic and speak')}>
+          <button className="mic dock-mic" data-state={micState} {...micPress} aria-label={listening ? t('Stop listening') : t('Tap the mic and speak, or hold it while you talk')}>
             {voice.state === 'listening' ? <Square fill="currentColor" /> : micState === 'problem' ? <MicOff /> : <Mic />}
           </button>
         </div>
@@ -429,8 +452,8 @@ export default function Speak({ signedIn, meta, notify, refresh, go, app, docked
           <button
             className="mic"
             data-state={micState}
-            onClick={onMic}
-            aria-label={listening ? t('Stop listening') : t('Tap the mic and speak')}
+            {...micPress}
+            aria-label={listening ? t('Stop listening') : t('Tap the mic and speak, or hold it while you talk')}
           >
             {voice.state === 'listening' ? <Square fill="currentColor" /> : micState === 'problem' ? <MicOff /> : <Mic />}
           </button>

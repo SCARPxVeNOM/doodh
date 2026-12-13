@@ -218,6 +218,8 @@ label.stack { display: grid; gap: 6px; font-size: 0.9rem; color: var(--ink-2); f
   transition: transform 0.15s, background 0.2s;
 }
 .mic:hover { transform: scale(1.03); }
+/* Held down to talk: no text selection, no long-press menu, no scrolling away from the button. */
+.mic { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
 .mic svg { width: 40px; height: 40px; }
 .mic[data-state='listening'] { background: var(--khata); }
 .mic[data-state='thinking'] { background: var(--ink-3); }

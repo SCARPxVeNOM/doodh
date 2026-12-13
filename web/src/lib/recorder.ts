@@ -7,8 +7,15 @@ import { audioContext } from './audio';
 //  2. A high-pass filter at 90 Hz: fan, generator and traffic rumble carry no speech.
 //  3. Voice activity detection on 20 ms frames, against a noise floor measured from the room and
 //     kept up to date: recording starts with the first syllable (400 ms kept from before it, so the
-//     start of a name is never cut) and ends after a pause of about a second, long enough for
+//     start of a name is never cut) and ends after a pause of 0.8 s, long enough for
 //     "paanch sau… pachaas". Clicks and coughs shorter than 250 ms are not taken as speech.
+//     In a loud room (a hall, a market, a crowd) the room never goes quiet, so the end of an instruction
+//     is the person's own voice dropping back to the room's chatter (or 8 dB under how loud they were
+//     speaking), judged on a level smoothed over about 60 ms so one loud word nearby does not count. The person
+//     holds the phone, so they are much louder than the crowd. A loud room also waits less (0.6 s) and
+//     records at most 8 s (12 s in a quiet room).
+//     Hold-to-talk (hold: true): nothing is detected at all. Every frame from the press is kept, and the
+//     take ends only on stop() (the button let go) or at the time limit.
 //  4. Silence trimmed at both ends, and the loudness of the voiced part brought to about -20 dBFS
 //     without clipping: a quiet speaker and a loud one reach the recogniser alike.
 //  5. Resampled to 16 kHz mono by the browser's own anti-aliased resampler, and written as 16-bit WAV,
@@ -24,6 +31,24 @@ const MAX_GAIN = 10; // +20 dB at most: never turn room noise into "speech"
 const OUT_RATE = 16000;
 const WARM_FRAMES = 15; // 300 ms
 const FLOOR_CAP = 0.03;
+const NOISY_FLOOR = FLOOR_CAP * 0.8; // the room's noise at or near the cap: a crowd, not a quiet house
+const NOISY_DROP = 0.4; // about -8 dB under the speaker's own level ends a sentence in a loud room
+const NOISY_ROOM_OVER = 1.4; // ... or just above the room's own chatter, whichever is higher
+const NOISY_CEILING = 0.6; // never higher than -4.5 dB under the speaker: their own quiet words are kept
+const NOISY_SILENCE_MS = 600;
+const NOISY_MAX_MS = 8000;
+// Nothing said for this long after the mic opens: it closes, so a noisy hall does not keep it open.
+export const NOTHING_SAID_MS = 5000;
+// Listening again by itself after a reply: a shorter wait, so the mic is not left open.
+export const AUTO_WAIT_MS = 3000;
+// The longest one instruction may run (the recogniser takes up to 29 s, but nobody needs that).
+export const MAX_TAKE_MS = 12_000;
+// The pause that ends an instruction in a quiet room: long enough for "paanch sau… pachaas".
+export const END_PAUSE_MS = 800;
+
+// The last room the mic heard was loud. The app then does not open the mic by itself (speech.ts).
+let noisy = false;
+export const roomIsNoisy = () => noisy;
 
 /** quiet: the voice reached the phone faintly (far from the mic); clipped: so loud it distorted. Both still sent. */
 export interface Take { wav: Blob; seconds: number; voicedMs: number; quiet: boolean; clipped: boolean }
@@ -39,6 +64,8 @@ export interface RecordOptions {
   /** Give up if nothing is said for this long (counted once the app has stopped talking). */
   waitMs?: number;
   maxMs?: number;
+  /** Hold-to-talk: keep everything until stop(), with no voice detection. */
+  hold?: boolean;
 }
 export interface Recording { done: Promise<Take | null>; stop(): void; cancel(): void; echoCancelled: boolean }
 
@@ -91,7 +118,7 @@ async function ensureWorklet(ctx: AudioContext) {
 const rmsOf = (f: Float32Array) => { let s = 0; for (let i = 0; i < f.length; i++) s += f[i] * f[i]; return Math.sqrt(s / f.length); };
 
 export async function record(opts: RecordOptions = {}): Promise<Recording> {
-  const { onLevel, onSpeech, talkingBack = () => false, silenceMs = 1100, waitMs = 7000, maxMs = 25_000 } = opts;
+  const { onLevel, onSpeech, talkingBack = () => false, silenceMs = END_PAUSE_MS, waitMs = NOTHING_SAID_MS, maxMs = MAX_TAKE_MS, hold = false } = opts;
   const ctx = audioContext()!;
   if (ctx.state !== 'running') await ctx.resume().catch(() => {});
   const stream = await openMic();
@@ -119,6 +146,10 @@ export async function record(opts: RecordOptions = {}): Promise<Recording> {
   let heardAt = 0;
   let waitedMs = 0;
   let totalMs = 0;
+  let voice = 0; // how loud this person speaks, from their voiced frames
+  let room = 0; // the room's own level, not capped like the floor: a hall's chatter
+  let smooth = 0;
+  let loudRoom = false;
   let finished = false;
   let resolve!: (t: Take | null) => void;
   const done = new Promise<Take | null>((r) => { resolve = r; });
@@ -130,6 +161,7 @@ export async function record(opts: RecordOptions = {}): Promise<Recording> {
     try { source.disconnect(); highpass.disconnect(); } catch { /* already */ }
     onLevel?.(0);
     releaseMicSoon();
+    if (warm >= WARM_FRAMES) noisy = loudRoom;
     if (!keep || !speaking || voicedMs < MIN_VOICED_MS) { resolve(null); return; }
     try { resolve(await prepare(kept, rate, floor, voicedMs)); } catch { resolve(null); }
   };
@@ -150,11 +182,18 @@ export async function record(opts: RecordOptions = {}): Promise<Recording> {
       warm++;
       const sorted = [...warmLevels].sort((x, y) => x - y);
       floor = Math.min(sorted[sorted.length >> 1], FLOOR_CAP);
+      room = sorted[sorted.length >> 1];
+      loudRoom = room >= NOISY_FLOOR;
       preroll.push(frame);
       if (preroll.length > PREROLL_MS / FRAME_MS) preroll.shift();
+      // Held down: the person is talking from the press, so the lead-in is the start of the take.
+      if (hold && warm === WARM_FRAMES) { speaking = true; heardAt = 0; kept.push(...preroll); onSpeech?.(); }
       return;
     }
     if (!speaking || level < floor * 2) floor = level < floor ? 0.8 * floor + 0.2 * level : 0.995 * floor + 0.005 * level;
+    if (!speaking) room = 0.98 * room + 0.02 * level;
+    if (floor >= NOISY_FLOOR) loudRoom = true;
+    smooth = 0.6 * smooth + 0.4 * level;
     floor = Math.min(floor, FLOOR_CAP);
     const back = talkingBack();
     const startAt = back ? Math.max(floor * 6, 0.05) : Math.max(floor * 3.2, 0.012);
@@ -178,13 +217,28 @@ export async function record(opts: RecordOptions = {}): Promise<Recording> {
       return;
     }
     kept.push(frame);
-    if (level > keepAt) { voicedMs += FRAME_MS; quietMs = 0; } else quietMs += FRAME_MS;
-    // A short burst (a cough, a door) followed by silence: not an instruction. Listen on.
-    if (quietMs >= silenceMs && voicedMs < MIN_VOICED_MS) {
-      speaking = false; kept.length = 0; voicedMs = 0; quietMs = 0; loudRun = 0; waitedMs = totalMs - heardAt;
+    if (hold) {
+      if (level > keepAt) voicedMs += FRAME_MS;
+      if (totalMs >= maxMs) finish(true);
       return;
     }
-    if (quietMs >= silenceMs || totalMs >= maxMs) finish(true);
+    // In a loud room the sentence ends when this person's voice drops, not when the room goes quiet.
+    if (level > Math.max(keepAt, voice * 0.7)) voice = voice ? 0.92 * voice + 0.08 * level : level; // the speaker's own loud syllables
+    const endAt = loudRoom && voice
+      ? Math.max(keepAt, Math.min(Math.max(voice * NOISY_DROP, room * NOISY_ROOM_OVER), voice * NOISY_CEILING)) : keepAt;
+    const pause = loudRoom ? Math.min(silenceMs, NOISY_SILENCE_MS) : silenceMs;
+    if (!loudRoom) { if (level > endAt) { voicedMs += FRAME_MS; quietMs = 0; } else quietMs += FRAME_MS; }
+    else if (smooth > endAt) {
+      // A syllable lasts 80 ms or more; a shout or a laugh nearby for one or two frames does not reset the pause.
+      voicedMs += FRAME_MS;
+      if (++loudRun >= 4) quietMs = 0; else quietMs += FRAME_MS;
+    } else { loudRun = 0; quietMs += FRAME_MS; }
+    // A short burst (a cough, a door) followed by silence: not an instruction. Listen on.
+    if (quietMs >= pause && voicedMs < MIN_VOICED_MS) {
+      speaking = false; kept.length = 0; voicedMs = 0; quietMs = 0; loudRun = 0; voice = 0; waitedMs = totalMs - heardAt;
+      return;
+    }
+    if (quietMs >= pause || totalMs >= (loudRoom ? Math.min(maxMs, NOISY_MAX_MS) : maxMs)) finish(true);
   };
 
   return { done, stop: () => finish(true), cancel: () => finish(false), echoCancelled };

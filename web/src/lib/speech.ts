@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioContext, unlockAudio } from './audio';
 import { cue } from './cues';
-import { canRecord, record, type Recording } from './recorder';
+import { AUTO_WAIT_MS, canRecord, MAX_TAKE_MS, NOTHING_SAID_MS, record, roomIsNoisy, type Recording } from './recorder';
+export { roomIsNoisy } from './recorder';
 import { getLang, speechLang, t, type Lang } from './i18n';
 
 // Minimal typing for the browser speech recognition API (Chrome/Edge expose it prefixed).
@@ -46,6 +47,8 @@ export interface ListenOptions {
   bargeIn?: boolean;
   /** Quietly give up when nothing is said (an answer the app was hoping for, not one the person asked to give). */
   quietTimeout?: boolean;
+  /** Hold-to-talk: listen from now until stop() (the mic button let go), with no detection of the end. */
+  hold?: boolean;
 }
 
 // Every way the mic can fail, in words that say what to do next.
@@ -118,11 +121,13 @@ export function useVoice(lang: string) {
   // A tip about the last recording: too far from the mic, or too close.
   const [hint, setHint] = useState<string | null>(null);
   const run = useRef(0); // each listen gets a number; late events from an older one are ignored
+  // Let go before the mic had opened: stop as soon as it does.
+  const stopSoon = useRef(false);
 
   const stop = useCallback(() => {
     if (take.current) { take.current.stop(); return; } // ends now and sends what was said
     const r = rec.current;
-    if (!r) return;
+    if (!r) { stopSoon.current = true; return; }
     try { r.stop(); } catch { /* not started */ }
   }, []);
 
@@ -140,6 +145,9 @@ export function useVoice(lang: string) {
     try {
       setState('starting');
       const recording = await record({
+        hold: opts.hold,
+        waitMs: opts.quietTimeout ? AUTO_WAIT_MS : NOTHING_SAID_MS,
+        maxMs: opts.hold ? 25_000 : MAX_TAKE_MS, // held down: the person decides when it ends
         talkingBack: () => Boolean(opts.bargeIn) && isSpeaking(),
         onLevel: (l) => { if (++frame % 3 === 0 && run.current === id) setLevel(l); },
         // Spoken over the read-back: it gets quiet at once, and stops only once the words are known
@@ -149,6 +157,7 @@ export function useVoice(lang: string) {
       if (run.current !== id) { recording.cancel(); return; }
       take.current = recording;
       setState('listening');
+      if (stopSoon.current) { stopSoon.current = false; recording.stop(); }
       if (!(opts.bargeIn && isSpeaking())) cue('listen');
       const got = await recording.done;
       if (run.current !== id) return;
@@ -187,7 +196,15 @@ export function useVoice(lang: string) {
     setError(null);
     setInterim('');
     const id = ++run.current;
+    stopSoon.current = false;
     if (!window.isSecureContext) { setError(t(MSG.insecure)); return; }
+    // A loud room: the app does not open the mic by itself, or the crowd would talk to it. The person taps
+    // (or holds) the mic when they want to speak.
+    if (opts.quietTimeout && !opts.hold && roomIsNoisy()) {
+      setState('idle');
+      setHint(t('The room is noisy. Tap the mic when you want to speak, or hold it while you talk.'));
+      return;
+    }
     if (!opts.bargeIn) stopSpeaking();
     cancelAll();
     unlockAudio();
@@ -199,16 +216,27 @@ export function useVoice(lang: string) {
     const r = new SR();
     r.lang = lang;
     r.interimResults = true;
-    r.continuous = false;
+    r.continuous = Boolean(opts.hold); // held down: keep listening until the button is let go
     r.maxAlternatives = 3; // the other guesses are tried when the first is not understood
     let finalText = '';
     let others: string[] = [];
     let failure: string | null = null;
     const mine = () => rec.current === r;
 
-    r.onstart = () => { if (mine()) { setState('listening'); cue('listen'); } };
+    // Nothing heard within 5 seconds of the mic opening: stop (held down, it waits for the button instead).
+    let heardAny = false;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    r.onstart = () => {
+      if (!mine()) return;
+      setState('listening');
+      cue('listen');
+      if (!opts.hold) giveUp = setTimeout(() => { if (mine() && !heardAny) { failure = 'no-speech'; try { r.stop(); } catch { /* ended */ } } }, opts.quietTimeout ? AUTO_WAIT_MS : NOTHING_SAID_MS);
+      // Never longer than one instruction needs, held down or not.
+      setTimeout(() => { if (mine()) { try { r.stop(); } catch { /* ended */ } } }, MAX_TAKE_MS + (opts.hold ? 13_000 : 0));
+    };
     r.onresult = (e) => {
       if (!mine()) return;
+      heardAny = true;
       let live = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
@@ -222,6 +250,7 @@ export function useVoice(lang: string) {
     };
     r.onerror = (e) => { if (mine() && e.error !== 'aborted') failure = e.error; };
     r.onend = () => {
+      clearTimeout(giveUp);
       if (!mine()) return;
       rec.current = null;
       const text = finalText.trim();
