@@ -31,6 +31,8 @@ import { parseAppCommand } from './app-voice.js';
 import { parseVendor, vendorAnswer, vendorBalances, vendorReport } from './vendors.js';
 import { createAgents } from './agents/team.js';
 import { createConductor } from './conductor.js';
+import { createCustomerAccounts } from './customer-accounts.js';
+import { createCustomerPortal } from './customer-portal.js';
 import { memoryFor } from './agents/memory.js';
 import { listAgents } from './agents/loader.js';
 import { createLanguageLayer, createTranslator, LANGUAGES } from './i18n.js';
@@ -61,6 +63,9 @@ export function taskSummary(rows) {
 
 // With the agents on, ai.js's khata and records agents use the team's providers (Hermes first when chosen).
 const agentRephraser = (team) => (team ? createRephraser({ client: team.client, label: team.providers()[0]?.name }) : createRephraser());
+
+const wrapAsync = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: e.message }); } };
+const cookieOf = (req, name) => req.get('cookie')?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
 
 const customersLiteOf = (db) => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
 
@@ -279,6 +284,8 @@ export function createApp(db, { rephrase, voice = createVoice(), demoTools = fal
       if (draftProofs) next.command = draftProofs.sign(next.command, req.sessionToken);
       return res.status(409).json({ ...out, preview: { ...next, readback: out.error + ' ' + next.readback } });
     }
+    // A customer's request the doodhwala said haan to (customer-portal.js): marked done for the customer.
+    if (out.ok && command?.requestId) db.prepare("UPDATE customer_requests SET status = 'done', done_at = datetime('now') WHERE id = ?").run(Number(command.requestId));
     res.status(out.ok ? 200 : out.invalid ? 400 : 409).json(out);
   }));
 
@@ -443,6 +450,97 @@ export function createApp(db, { rephrase, voice = createVoice(), demoTools = fal
       });
     }
     res.json({ month, today: today(), start: ctx.customer.start_date, days });
+  }));
+
+  /* ---- A customer's own view (customer-portal.js). Only with req.customerScope, set by that router ---- */
+  db.exec(`CREATE TABLE IF NOT EXISTS customer_requests (
+    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, operation_id TEXT UNIQUE, text TEXT, command TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','declined')), told INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), done_at TEXT)`);
+  // What a customer may ask the doodhwala for; questions about their own khata are answered at once.
+  const ASKABLE = new Set(['skip', 'resume', 'extra', 'temp_qty', 'slot_change', 'not_received', 'payment']);
+  const MINE_TO_READ = new Set(['bill', 'query_customer', 'query_delivery']);
+  const scoped = (req, res, next) => (req.customerScope && privateMember ? next() : res.status(404).json({ error: 'Nahi mila.' }));
+  const meOf = (req) => db.prepare('SELECT id, name, phone FROM customers WHERE id = ?').get(req.customerScope.customerId);
+  const sign = (req, shown) => ({ ...shown, command: draftProofs.sign(shown.command, req.customerScope.session) });
+  const forCustomer = (req, shown) => {
+    const c = shown.command;
+    if (MINE_TO_READ.has(c.intent)) {
+      const out = withReadOnlyData(shown, req);
+      if (out.bill) out.bill = { ...out.bill, waLink: null, whatsapp: null };
+      return out;
+    }
+    if (!ASKABLE.has(c.intent)) {
+      return { command: { ...c, intent: c.intent === 'unknown' ? 'unknown' : 'ask_ai', answer: null }, questions: [], ready: false, readOnly: true, warnings: [], conflicts: [],
+        readback: c.intent === 'unknown' ? 'Samajh nahi aaya. Jaise boliye: "kal doodh mat dena", "parso 1 litre extra chahiye", "maine 500 UPI kiye", "mera bill batao".'
+          : 'Yeh badlav doodhwala hi kar sakte hain. Unse baat kar lijiye.' };
+    }
+    return sign(req, { ...shown, readback: `Doodhwale ko bhejenge: ${shown.readback}`, request: true });
+  };
+  function calendarFor(id, month) {
+    const ctx = loadCustomerContext(db, id);
+    if (!ctx) return null;
+    const days = [];
+    for (const date of eachDay(`${month}-01`, monthEnd(month))) {
+      const p = dayPlan(ctx, date);
+      if (!p) { days.push({ date, none: true }); continue; }
+      days.push({ date, litres: deliveredLitres(p), qty: p.qty, regularQty: p.regularQty, slot: p.slot, regularSlot: p.regularSlot,
+        skip: Boolean(p.skip), skipBy: p.skip?.recorded_by || null, notReceived: Boolean(p.notReceived),
+        extras: p.extras.map((e) => ({ qty: e.qty, purpose: e.purpose, by: e.recorded_by })), rate: p.rate });
+    }
+    return { month, today: today(), start: ctx.customer.start_date, days };
+  }
+  app.get('/api/portal/khata', scoped, wrap((req, res) => {
+    const id = req.customerScope.customerId;
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month)) ? String(req.query.month) : monthOf(today());
+    const bill = buildBill(id, month, false, null);
+    res.json({
+      dairy: business(), today: today(), month,
+      summary: customerSummary(db, id, today()),
+      bill: bill && { ...bill, waLink: null, whatsapp: null },
+      payments: db.prepare("SELECT date, amount, mode FROM payments WHERE customer_id = ? AND status = 'confirmed' ORDER BY date DESC, id DESC LIMIT 20").all(id),
+      requests: db.prepare('SELECT id, text, status, created_at AS at, done_at AS doneAt FROM customer_requests WHERE customer_id = ? ORDER BY id DESC LIMIT 20').all(id),
+    });
+  }));
+  app.get('/api/portal/calendar', scoped, wrap((req, res) => {
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month)) ? String(req.query.month) : monthOf(today());
+    res.json(calendarFor(req.customerScope.customerId, month));
+  }));
+  // A sentence from the customer: about their own milk only. Their name is filled in for them.
+  app.post('/api/portal/say', scoped, wrap(async (req, res) => {
+    const text = String(req.body?.text || '').trim().slice(0, 300);
+    if (!text) return res.status(400).json({ error: 'Kuch boliye.' });
+    const me = meOf(req);
+    const mine = [me];
+    let cmd = parseCommand(text, { customers: mine, today: today() });
+    if (cmd.intent === 'unknown' && rephrase) {
+      const ai = await askAi(text, { rephrase, customers: mine, today: today(), now: Date.now() });
+      if (ai.book === 'khata') cmd = ai.command;
+    }
+    if (cmd.missing?.includes('customer') || (cmd.customer && cmd.customer.id !== me.id)) cmd = applyAnswer({ ...cmd, customer: null, candidates: [], missing: ['customer', ...cmd.missing.filter((m) => m !== 'customer')] }, 'customer', me.id, mine, today());
+    cmd.operationId = randomUUID();
+    cmd.fromCustomer = true;
+    res.json(forCustomer(req, preview(db, cmd, mine, today(), { actor: req.customerScope.name })));
+  }));
+  app.post('/api/portal/answer', scoped, wrap((req, res) => {
+    const command = draftProofs.open(req.body?.command, req.customerScope.session);
+    if (!command || command.customer?.id !== req.customerScope.customerId) return res.status(409).json({ error: 'Dobara boliye.' });
+    const mine = [meOf(req)];
+    const { field } = req.body;
+    let { value } = req.body;
+    if (req.body.spoken != null) value = resolveSpoken(field, String(req.body.spoken), { customers: mine, today: today(), options: [] });
+    if (value == null) return res.json({ ...forCustomer(req, preview(db, command, mine, today(), {})), unresolved: String(req.body.spoken) });
+    res.json(forCustomer(req, preview(db, applyAnswer(command, field, value, mine, today()), mine, today(), {})));
+  }));
+  // The customer's "haan": the request goes to the doodhwala, who hears it and says haan himself.
+  app.post('/api/portal/send', scoped, wrap((req, res) => {
+    const command = draftProofs.open(req.body?.command, req.customerScope.session);
+    if (!command || command.customer?.id !== req.customerScope.customerId || !ASKABLE.has(command.intent)) return res.status(409).json({ ok: false, error: 'Dobara boliye.' });
+    const shown = preview(db, command, [meOf(req)], today(), {});
+    if (!shown.ready) return res.status(400).json({ ok: false, error: 'Kuch details baaki hain.' });
+    db.prepare('INSERT INTO customer_requests(customer_id, operation_id, text, command) VALUES (?,?,?,?) ON CONFLICT(operation_id) DO NOTHING')
+      .run(command.customer.id, command.operationId, command.text, JSON.stringify(command));
+    res.json({ ok: true, message: 'Doodhwale ko bhej diya. Unki haan aate hi aapke khate mein dikhega.' });
   }));
 
   /* ---- Delivery list ---- */
@@ -647,13 +745,48 @@ function transliterateName(field, spoken, resolve) {
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
 export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, push = null, secureCookies = true, rephrase, now,
-  agents = createAgents(), translator = createTranslator({ agents }) }) {
+  agents = createAgents(), translator = createTranslator({ agents }), voice = createVoice(), customerAccounts = null }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit:'100kb'}));
   app.get('/api/health', (_req,res) => res.json({ok:true}));
   if (receiptShares) app.get('/api/r/:token', receiptShares.serve);
   app.use(createLanguageLayer({ translator })); // sign-in messages too
+  // Every spoken word goes through Sarvam (Bulbul), on the sign-in screens and the customer's app too.
+  // Before sign-in it is limited per address, so the voice cannot be used up by strangers.
+  const ttsCount = new Map();
+  app.get('/api/voice', (_req, res) => res.json({ speak: Boolean(voice), listen: Boolean(voice) }));
+  app.post('/api/tts', wrapAsync(async (req, res) => {
+    const text = String(req.body?.text || '').trim().slice(0, 1200);
+    if (!voice || !text) return res.status(204).end();
+    const signedIn = identityStore.resolveSession(cookieOf(req, 'doodh_session')) || customers?.resolve(cookieOf(req, 'doodh_customer'));
+    if (!signedIn) {
+      const hour = Math.floor(Date.now() / 3600_000);
+      const key = `${req.ip}|${hour}`;
+      for (const k of ttsCount.keys()) if (!k.endsWith(`|${hour}`)) ttsCount.delete(k);
+      if ((ttsCount.get(key) || 0) >= 40 || text.length > 300) return res.status(204).end();
+      ttsCount.set(key, (ttsCount.get(key) || 0) + 1);
+    }
+    const audio = await voice.speak(text, { lang: req.lang || 'hinglish' });
+    if (!audio) return res.status(204).end();
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' }).send(audio);
+  }));
+  // The customer's own login and khata (customer-accounts.js, customer-portal.js).
+  const customers = customerAccounts || createCustomerAccounts(identityStore.db, { resolveDairy, now });
+  app.post('/api/customer/stt', express.raw({ type: ['audio/wav', 'audio/x-wav', 'audio/wave'], limit: '2mb' }), wrapAsync(async (req, res) => {
+    const me = customers.resolve(cookieOf(req, 'doodh_customer'));
+    if (!me) return res.status(401).json({ error: 'Pehle login kariye.' });
+    if (!voice) return res.status(503).json({ error: 'Awaaz pehchanne ki service band hai.', fallback: true });
+    if (!isWav(req.body)) return res.status(400).json({ error: 'Awaaz sahi format mein nahi aayi.' });
+    const secs = wavSeconds(req.body);
+    if (secs < 0.25 || secs > 29) return res.status(400).json({ error: secs < 0.25 ? 'Kuch sunai nahi diya.' : 'Itni lambi baat ek saath nahi. Chhota karke boliye.' });
+    const names = customers.links(me).map((l) => l.dairy || l.doodhwalaName).filter(Boolean);
+    const out = await voice.transcribe(req.body, { lang: String(req.get('x-speech-lang') || 'hi-IN').slice(0, 8), names });
+    if (out.status !== 'ok') return res.status(503).json({ error: 'Awaaz pehchanne ki service se jud nahi paaye.', fallback: true });
+    res.json({ text: out.text, ms: out.ms });
+  }));
+  app.use(createCustomerPortal({ accounts: customers, identityStore, phoneVerifier, secureCookies, publicUrl: process.env.PUBLIC_URL || null,
+    dairyApp: (businessId) => dairyFor(resolveDairy(businessId), customerSide(businessId)) }));
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
   // The agents hear a sentence before the Bazaar and the khata do, with this dairy's own names.
   app.use(createConductor({ agents, root: () => app, lookup: (req) => {
@@ -675,23 +808,46 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     ...(bazaar ? bazaar.db.prepare('SELECT DISTINCT business_id AS b FROM posts WHERE expires_at > ?').all(Date.now()).map((r) => identityStore.business(r.b)?.name).filter(Boolean).slice(0, 15) : []),
     ...LOCALITY_NAMES,
   ];
+  // For the doodhwala: a customer waiting to join, then a customer's request to say haan to (told once each).
+  function customerAlert(member) {
+    const db = resolveDairy(member.businessId);
+    const tell = (say) => ({ command: { text: '', intent: 'ask_ai', customer: null, candidates: [], missing: [], answer: say }, readback: say, questions: [], ready: false, readOnly: true, warnings: [], conflicts: [] });
+    const waiting = customers.waitingFor(member.businessId);
+    if (waiting) {
+      const ten = waiting.phone.replace(/^\+91/, '');
+      return tell(`${waiting.name} (${ten.split('').join(' ')}) app par aapke grahak ke roop mein judna chahte hain. Agar woh aapke grahak hain, unke khate mein yeh number daal dijiye. Boliye: "${waiting.name} ka phone number ${ten} hai".`);
+    }
+    db.exec(`CREATE TABLE IF NOT EXISTS customer_requests (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, operation_id TEXT UNIQUE, text TEXT, command TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','declined')), told INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), done_at TEXT)`);
+    const row = db.prepare("SELECT * FROM customer_requests WHERE status = 'pending' AND told = 0 ORDER BY id LIMIT 1").get();
+    if (!row) return null;
+    db.prepare('UPDATE customer_requests SET told = 1 WHERE id = ?').run(row.id);
+    const command = { ...JSON.parse(row.command), requestId: row.id, operationId: row.operation_id };
+    const shown = preview(db, command, customersLiteOf(db), todayIST(), { actor: member.name });
+    return { ...shown, readback: `${command.customer?.name} ne app se kaha: "${row.text}". ${shown.readback}` };
+  }
   if (bazaar) {
-    const voice = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push, agents });
-    app.locals.nextAlert = voice.nextAlert; // the background sweep asks the same question the open app does
-    app.use(voice);
+    const market = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push, agents, moreAlerts: (member) => customerAlert(member) });
+    app.locals.nextAlert = (member) => market.nextAlert(member) ?? customerAlert(member); // the background sweep asks the same question the open app does
+    app.use(market);
   }
   app.use(createFamilyVoice({ identityStore, draftProofs, resolveDairy }));
-  app.use((req, res, next) => {
-    if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
-    const db = resolveDairy(req.member.businessId);
+  // One app per dairy book, made the first time anyone (a family member, or a customer) needs it.
+  function dairyFor(db, member) {
     let dairy = applications.get(db);
     if (!dairy) {
       dairy = express();
-      if (receiptShares) dairy.use(receiptShares.router({db,member:req.member}));
-      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase:aiFor(db), extraNames:bazaarNames, metaAgents:agents}));
+      if (receiptShares) dairy.use(receiptShares.router({db,member}));
+      dairy.use(createApp(db, {privateMember:member, draftProofs, rephrase:aiFor(db), extraNames:bazaarNames, metaAgents:agents, voice}));
       applications.set(db, dairy);
     }
-    dairy(req,res,next);
+    return dairy;
+  }
+  // The business as a customer's request sees it: its name, nobody signed in.
+  const customerSide = (businessId) => { const b = identityStore.business(businessId); return { businessId, accountId: null, name: 'Grahak', locality: b?.locality, shopName: b?.name }; };
+  app.use((req, res, next) => {
+    if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
+    dairyFor(resolveDairy(req.member.businessId), req.member)(req, res, next);
   });
   app.use(express.static(path.join(__dirname, '..', 'dist')));
   return app;

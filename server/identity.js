@@ -137,6 +137,7 @@ export function createIdentityStore(db, { now = Date.now, sessionTtlMs = 7 * DAY
   }
 
   return {
+    db, // customer-accounts.js keeps its own tables beside these
     signInVerifiedOwner(phone, profile) {
       checkPhone(phone);
       return write(() => openSession(byPhone.get(phone) || addOwner(phone, profile)));

@@ -34,14 +34,15 @@ function describe(d: CalendarDay) {
 
 // A month of one customer's milk at a glance. Answers "did milk go on the 13th?"
 // without opening the bill, and uses the same day rules the bill is built from.
-export function MilkCalendar({ id, today, tick }: { id: number; today: string; tick: number }) {
+// src: where the month comes from; a customer's own app passes its portal address.
+export function MilkCalendar({ id, today, tick, src }: { id: number; today: string; tick: number; src?: (month: string) => string }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [cal, setCal] = useState<MonthCalendar | null>(null);
   const [picked, setPicked] = useState<string | null>(today);
 
   useEffect(() => {
     let live = true;
-    api<MonthCalendar>(`/api/customers/${id}/calendar?month=${month}`).then((c) => { if (live) setCal(c); });
+    api<MonthCalendar>(src ? src(month) : `/api/customers/${id}/calendar?month=${month}`).then((c) => { if (live) setCal(c); });
     return () => { live = false; };
   }, [id, month, tick]);
 

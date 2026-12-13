@@ -23,9 +23,12 @@ const SR: SRCtor | undefined = (window as unknown as { SpeechRecognition?: SRCto
 // With SARVAM_API_KEY on the server, the phone records and cleans the audio itself and the server
 // transcribes it (Saaras), and read-backs are spoken in Sarvam's Hindi voice. Without it, or when that
 // service fails twice in a row, the browser's own recognition and voice are used, as before.
+// Listening: Sarvam (Saaras) when the server has it, else the browser's own recogniser.
+// Speaking: always Sarvam (Bulbul) first, on every screen; the phone's own voice only if Sarvam does not answer.
 let cloud = false;
 let cloudFailures = 0;
-export function setCloudVoice(on: boolean) { cloud = on; cloudFailures = 0; }
+let sttPath = '/api/stt';
+export function setCloudVoice(on: boolean, path = '/api/stt') { cloud = on; cloudFailures = 0; sttPath = path; }
 const cloudListening = () => cloud && cloudFailures < 2 && canRecord();
 export const usesCloudListening = cloudListening;
 
@@ -97,7 +100,7 @@ function micError(e: unknown): string {
 async function transcribe(wav: Blob, lang: string, echoOf?: string): Promise<{ text?: string; echo?: boolean; fallback?: boolean; offline?: boolean }> {
   let res: Response;
   try {
-    res = await fetch('/api/stt', { method: 'POST', body: wav, cache: 'no-store',
+    res = await fetch(sttPath, { method: 'POST', body: wav, cache: 'no-store',
       headers: { 'content-type': 'audio/wav', 'x-speech-lang': lang, ...(echoOf && { 'x-echo-of': encodeURIComponent(echoOf.slice(0, 600)) }) } });
   } catch { return { offline: true }; }
   const data = await res.json().catch(() => ({}));
@@ -353,7 +356,7 @@ export function speak(text: string, then?: () => void) {
   const clean = spokenText(text);
   if (!clean) { then?.(); return; }
   lastSpoken = clean;
-  const ctx = cloud ? audioContext() : null;
+  const ctx = audioContext();
   if (!ctx || ctx.state !== 'running') { speakWithBrowser(clean, then); return; }
   const talk = { abort: new AbortController(), done: false } as NonNullable<typeof cloudTalk>;
   cloudTalk = talk;

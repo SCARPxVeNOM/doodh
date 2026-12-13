@@ -74,7 +74,7 @@ function placeFrom(value, spoken) {
 
 // Runs before the family and khata voice routes, and passes on everything that is not for the Bazaar.
 // mayTrade is the one place a paid plan will be checked: posting, and seeing a number.
-export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null, push = null, agents = null }) {
+export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null, push = null, agents = null, moreAlerts = () => null }) {
   const router = express.Router();
   const ownPosts = (member, test = () => true) => store.ownPosts(member).filter(test);
   const contact = (post) => {
@@ -617,7 +617,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     return tell({ text: '', intent: 'bazaar_info', customer: null, missing: [], say }, say);
   }
   router.post('/api/alerts', (req, res) => {
-    const alert = nextAlert(req.member);
+    const alert = nextAlert(req.member) ?? moreAlerts(req.member);
     const hour = new Date(now() + 5.5 * 3600_000).getUTCHours();
     res.json({ alert: alert && { ...signed(req, alert), quiet: hour >= 21 || hour < 5 } });
   });
