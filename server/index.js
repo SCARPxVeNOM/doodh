@@ -29,8 +29,10 @@ import { createPush, sweep } from './push.js';
 import { createVoice, isEcho, isWav, wavSeconds } from './voice.js';
 import { parseAppCommand } from './app-voice.js';
 import { parseVendor, vendorAnswer, vendorBalances, vendorReport } from './vendors.js';
-import { createAgents } from './agents.js';
+import { createAgents } from './agents/team.js';
 import { createConductor } from './conductor.js';
+import { memoryFor } from './agents/memory.js';
+import { listAgents } from './agents/loader.js';
 import { createLanguageLayer, createTranslator, LANGUAGES } from './i18n.js';
 import { briefing, closeMonth, closeMonthDraft, helpReadback, HELP_LINES, parseDairyWide } from './briefing.js';
 
@@ -57,10 +59,15 @@ export function taskSummary(rows) {
   };
 }
 
+// With the agents on, ai.js's khata and records agents use the team's providers (Hermes first when chosen).
+const agentRephraser = (team) => (team ? createRephraser({ client: team.client, label: team.providers()[0]?.name }) : createRephraser());
+
 const customersLiteOf = (db) => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
 
-export function createApp(db, { rephrase = createRephraser(), voice = createVoice(), demoTools = false, privateMember = null, draftProofs, extraNames = null,
+export function createApp(db, { rephrase, voice = createVoice(), demoTools = false, privateMember = null, draftProofs, extraNames = null,
   agents = privateMember ? null : createAgents(), translator = privateMember ? null : createTranslator({ agents }), metaAgents = null } = {}) {
+  // The khata and records agents (ai.js) go through the same providers as the rest of the team.
+  if (rephrase === undefined) rephrase = agentRephraser(agents ?? metaAgents);
   const app = express();
   app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
@@ -69,7 +76,7 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
   if (!privateMember) {
     app.use(createLanguageLayer({ translator }));
     app.use(createConductor({ agents, root: () => app,
-      lookup: () => ({ customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() }) }));
+      lookup: () => ({ db, customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() }) }));
   }
   // The background photo is AVIF, which this version of express.static does not know the type of.
   app.use(express.static(path.join(__dirname, '..', 'dist'), {
@@ -121,7 +128,7 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     if (secs < 0.25 || secs > 29) return res.status(400).json({ error: secs < 0.25 ? 'Kuch sunai nahi diya.' : 'Itni lambi baat ek saath nahi. Chhota karke boliye.' });
     const lang = String(req.get('x-speech-lang') || 'hi-IN').slice(0, 8);
     // Hints for the recogniser: this dairy's customers and vendors, then the Bazaar's shops and places.
-    const names = [...customersLite().map((c) => c.name), ...vendorsLite().map((v) => v.name), ...(extraNames?.() || [])];
+    const names = [...customersLite().map((c) => c.name), ...vendorsLite().map((v) => v.name), ...memoryFor(db).nicknames(15).map((n) => n.phrase), ...(extraNames?.() || [])];
     const out = await voice.transcribe(req.body, { lang, names });
     if (out.status !== 'ok') return res.status(503).json({ error: out.status === 'limit' ? 'Aaj ki awaaz ki seema poori ho gayi.' : 'Awaaz pehchanne ki service se jud nahi paaye.', fallback: true });
     // Recorded while the app was talking: if it is only the app's own words, say so and act on nothing.
@@ -140,6 +147,18 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' }).send(audio);
   }));
   app.get('/api/version', (_req, res) => res.json({ version: getVersion(db) }));
+
+  /* ---- The agents: who they are, and what they remember about this dairy ---- */
+  app.get('/api/agents', (_req, res) => {
+    const team = agents ?? metaAgents;
+    res.json({
+      enabled: Boolean(team), model: team?.model ?? null, today: team?.today?.() ?? null,
+      providers: team?.providers?.() ?? [], last: team?.lastProvider?.() ?? null,
+      agents: listAgents().map(({ name, title, role, when, model, checks, memory, handsTo }) => ({ name, title, role, when, model, checks, memory, handsTo })),
+      nicknames: memoryFor(db).nicknames(60),
+    });
+  });
+  app.post('/api/agents/forget', wrap((req, res) => res.json({ ok: memoryFor(db).forget(req.body?.id) })));
 
   /* ---- Voice / text commands ---- */
 
@@ -640,14 +659,14 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
   app.use(createConductor({ agents, root: () => app, lookup: (req) => {
     if (!req.member) return null;
     const db = resolveDairy(req.member.businessId);
-    return { customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() };
+    return { db, customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() };
   } }));
   const applications = new WeakMap();
   // One helper for each dairy: its own daily limit, shared by its khata and its Bazaar.
   const helpers = new WeakMap();
   const aiFor = (db) => {
     if (rephrase !== undefined) return rephrase;
-    if (!helpers.has(db)) helpers.set(db, createRephraser());
+    if (!helpers.has(db)) helpers.set(db, agentRephraser(agents));
     return helpers.get(db);
   };
   const draftProofs = createDraftProofs();
@@ -657,7 +676,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     ...LOCALITY_NAMES,
   ];
   if (bazaar) {
-    const voice = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push });
+    const voice = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push, agents });
     app.locals.nextAlert = voice.nextAlert; // the background sweep asks the same question the open app does
     app.use(voice);
   }

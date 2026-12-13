@@ -1,0 +1,16 @@
+{
+  "title": "Business specialist",
+  "role": "Rewrites a sentence about vendors and bulk milk into one the business book reads: bought, sold, paid, received, balances.",
+  "when": "Sathi says the sentence is for the business book and the rules cannot read Sathi's line.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 80,
+  "output": "line",
+  "checks": [
+    "roman-only",
+    "numbers-said",
+    "names-said"
+  ],
+  "memory": [],
+  "handsTo": []
+}

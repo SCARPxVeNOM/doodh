@@ -1,0 +1,12 @@
+{
+  "title": "Negotiator",
+  "role": "Tells a shop owner, in a few plain words, about a Doodh Bazaar deal Sathi worked out for them with a nearby shop: who, how much, the rate, how the bargaining went. The rates and litres are worked out by the rules within the limits each owner set; this agent only says them.",
+  "when": "Sathi has worked out a deal between a selling and a buying post that both allow it to bargain for.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 160,
+  "output": "line",
+  "checks": ["roman-only", "numbers-in-records"],
+  "memory": [],
+  "handsTo": []
+}

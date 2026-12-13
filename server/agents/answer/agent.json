@@ -1,0 +1,18 @@
+{
+  "title": "Answer helper",
+  "role": "Turns a loose reply to one of the app's questions into the plain value the rules read (a name from the choices, a date, litres, an amount).",
+  "when": "The rules could not use a spoken reply to their question.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 40,
+  "output": "line",
+  "checks": [
+    "roman-only",
+    "numbers-said",
+    "names-said"
+  ],
+  "memory": [
+    "nicknames"
+  ],
+  "handsTo": []
+}

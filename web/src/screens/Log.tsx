@@ -7,6 +7,7 @@ import { addDays, fmtDate, timeAgo, utcToDate, weekday } from '../lib/format';
 import type { Activity } from '../lib/types';
 import { Avatar } from '../components/Operator';
 import { TestStats } from '../components/TestStats';
+import { AgentsPanel } from '../components/AgentsPanel';
 import { t } from '../lib/i18n';
 
 // The log is read by day ("what changed yesterday?"), so entries are grouped that way.
@@ -49,6 +50,7 @@ export default function Log({ meta, tick, notify, refresh }: Shared) {
         {meta.demoTools && <Button variant={armed ? 'destructive' : 'outline'} size="sm" onClick={reset}>{armed ? t('Sure? All data will be reset') : t('Reset demo data')}</Button>}
       </div>
       <TestStats tick={tick} notify={notify} demoTools={meta.demoTools} />
+      <AgentsPanel tick={tick} notify={notify} />
       {days.map(({ day, items }) => (
         <section key={day} className="log-day">
           <h2 className="log-date">{label(day)}<span>{items.length === 1 ? t('1 entry') : t('{n} entries', { n: items.length })}</span></h2>

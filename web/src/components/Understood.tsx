@@ -67,6 +67,7 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   bazaar_report: { label: 'Report', icon: TriangleAlert },
   bazaar_alert: { label: 'Bazaar alerts', icon: Bell },
   bazaar_leave: { label: 'Leave the Bazaar', icon: LogOut },
+  bazaar_deal: { label: 'Bazaar deal by Sathi', icon: Store },
   unknown: { label: 'Not understood', icon: HelpCircle },
   agent_ask: { label: 'Sathi asks', icon: HelpCircle },
   agent_chat: { label: 'Sathi', icon: Sparkles },
@@ -83,6 +84,7 @@ const AI_NOTE: Record<NonNullable<Preview['aiStatus']>, string> = {
 const SAVE_LABEL: Partial<Record<Intent, string>> = {
   finalize_bill: 'Yes, finalise the bill',
   family_add: 'Yes, add', family_remove: 'Yes, remove', family_logout: 'Yes, log out',
+  bazaar_deal: 'Yes, make the deal',
   cancel: 'Yes, cancel it', undo_last: 'Yes, take it back', stop: 'Yes, stop the milk', restart: 'Yes, restart', fix_payment: 'Yes, correct it', update_customer: 'Yes, change it',
 };
 

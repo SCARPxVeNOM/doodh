@@ -12,6 +12,7 @@ import { parseTrade } from './trade.js';
 import { parseDairyWide } from './briefing.js';
 import { parseAppCommand } from './app-voice.js';
 import { parseVendor } from './vendors.js';
+import { dealFacts, dealWords, MAX_DEALS_PER_POST, negotiate } from './bazaar-deals.js';
 import { changeBy, heard, isBareUndo, milkDetails, namedIn, numberAt, parseBazaar, someone } from './voice-router.js';
 
 const LOCALITIES = JSON.parse(readFileSync(new URL('./localities.json', import.meta.url), 'utf8'));
@@ -73,7 +74,7 @@ function placeFrom(value, spoken) {
 
 // Runs before the family and khata voice routes, and passes on everything that is not for the Bazaar.
 // mayTrade is the one place a paid plan will be checked: posting, and seeing a number.
-export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null, push = null }) {
+export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null, push = null, agents = null }) {
   const router = express.Router();
   const ownPosts = (member, test = () => true) => store.ownPosts(member).filter(test);
   const contact = (post) => {
@@ -94,6 +95,42 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   const aloud = (m) => [m.name, m.distance, `${m.litres} ${m.milk}`, m.price, m.fat, m.meet].filter(Boolean).join(', ');
   // Comparing: the rate first, so the person hears the prices side by side.
   const byPrice = (m) => [m.price || 'rate nahi bataya', m.name, m.distance, `${m.litres} ${m.milk}`, m.meet].filter(Boolean).join(', ');
+
+  /* ---- Sathi's deals (bazaar-deals.js): the arithmetic there, the words from the negotiator agent ---- */
+  const kmApart = (a, b) => { const x = store.place({ businessId: a }); const y = store.place({ businessId: b }); return x && y ? kmBetween(x, y) : null; };
+  const nameOf = (businessId) => identityStore.business(businessId)?.name || 'Ek dukaan';
+  function factsFor(d, side) {
+    const sell = store.postById(d.sellPost);
+    const buy = store.postById(d.buyPost);
+    return dealFacts(d, side, { other: nameOf(side === 'seller' ? d.buyerId : d.sellerId), km: kmApart(d.sellerId, d.buyerId), meet: sell?.meet || buy?.meet });
+  }
+  // Each owner's message, said once by the negotiator agent and kept; plain words if it cannot.
+  async function phrase(id) {
+    const d = store.deal(id);
+    for (const side of ['seller', 'buyer']) {
+      const facts = factsFor(d, side);
+      const said = agents ? await agents.negotiator(facts).catch(() => null) : null;
+      store.setDealWords(id, side, said || dealWords(facts));
+    }
+  }
+  // A post Sathi may bargain for: talks with nearby posts on the other side that allow it too.
+  function startDeals(member, post) {
+    if (!post?.agent || post.status !== 'open') return 0;
+    let started = 0;
+    const others = search(member, { direction: post.direction === 'sell' ? 'buy' : 'sell', milk: post.milk, km: 5 }).filter((p) => p.agent);
+    for (const other of others) {
+      if (store.dealsOfPost(post.id) >= MAX_DEALS_PER_POST) break;
+      if (store.dealsOfPost(other.id) >= MAX_DEALS_PER_POST) continue;
+      const [sell, buy] = post.direction === 'sell' ? [post, other] : [other, post];
+      if (store.dealBetween(sell.id, buy.id)) continue;
+      const terms = negotiate(sell, buy);
+      const id = terms && store.openDeal({ sell, buy, ...terms });
+      if (!id) continue;
+      started++;
+      phrase(id).catch((e) => console.warn('deal words', e?.message || e));
+    }
+    return started;
+  }
 
   const blank = (cmd) => ({ command: cmd, readback: '', questions: [], ready: false, readOnly: false, warnings: [], conflicts: [], details: [] });
   const tell = (cmd, readback) => ({ ...blank(cmd), readback, readOnly: true });
@@ -142,6 +179,14 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       if (cmd.ml < 500 || cmd.ml > 2_000_000) return ask(cmd, 'ml', 'Doodh aadha litre se 2,000 litre tak ho sakta hai. Kitne litre?', [], 'number');
       if (!cmd.expiresAt) return ask(cmd, 'expiresAt', 'Kab tak? Jaise: kal subah aath baje.', [], 'text');
       if (cmd.expiresAt <= now() || cmd.expiresAt > now() + 48 * 3600_000) return ask(cmd, 'expiresAt', 'Samay agle 48 ghante ke andar ka hona chahiye. Kab tak?', [], 'text');
+      // With a rate said, Sathi may bargain for it within a limit the owner gives (bazaar-deals.js).
+      if (cmd.pricePaise && cmd.agent === undefined) {
+        const selling = cmd.direction === 'sell';
+        return ask(cmd, 'agent', selling
+          ? `Sathi paas ke kharidaron se aapki taraf se rate tay kare? Aap ${rupees(cmd.pricePaise)} maang rahe hain. Kam se kam kitne tak de sakte hain? Ya boliye: nahi.`
+          : `Sathi paas ke bechne walon se aapki taraf se rate tay kare? Aap ${rupees(cmd.pricePaise)} de rahe hain. Zyada se zyada kitne tak le sakte hain? Ya boliye: nahi.`,
+          [{ value: 'same', label: `Haan, ${rupees(cmd.pricePaise)} par hi` }, { value: 'no', label: 'Nahi, main khud baat karunga' }], 'number');
+      }
       const twin = ownPosts(member, (p) => p.status !== 'expired' && p.direction === cmd.direction && p.milk === (cmd.milk ?? null))[0];
       const kaam = cmd.direction === 'sell' ? 'bechna' : 'kharidna';
       const details = [['Kaam', `Doodh ${kaam}`], ['Doodh', litres(cmd.ml)]];
@@ -151,6 +196,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       if (cmd.pricePaise) details.push(['Rate', rupees(cmd.pricePaise)]);
       details.push(['Kab tak', when(cmd.expiresAt)]);
       if (cmd.meet) details.push(['Milna', cmd.meet]);
+      if (cmd.agent) details.push(['Sathi', `rate tay karega, ${cmd.direction === 'sell' ? 'kam se kam' : 'zyada se zyada'} ${rupees(cmd.limitPaise)}`]);
       return {
         ...save(cmd, `Bazaar mein: ${litres(cmd.ml)} ${milkOf(cmd)} ${kaam} hai, ${when(cmd.expiresAt)} tak${cmd.pricePaise ? `, ${rupees(cmd.pricePaise)}` : ''}${cmd.meet ? `, milna ${cmd.meet} par` : ''}.`, details),
         warnings: twin ? [`Aapki aisi ek post pehle se hai: ${describe(twin)}.`] : [],
@@ -256,6 +302,27 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       return save(cmd, `Bazaar mein: ab ${describe(next)}${rate(next)}${at(next)}.`, [['Pehle', describe(post) + rate(post) + at(post)]]);
     },
 
+    // A deal Sathi worked out: read out with how the bargaining went; the owner's haan is the save.
+    bazaar_deal(cmd, member) {
+      const d = store.deal(cmd.dealId);
+      if (!d || (d.sellerId !== member.businessId && d.buyerId !== member.businessId)) return tell(cmd, 'Yeh deal ab nahi hai.');
+      const side = d.sellerId === member.businessId ? 'seller' : 'buyer';
+      const f = factsFor(d, side);
+      const details = [['Kisse', f.other], ['Doodh', f.litres], ['Rate', f.price], ['Kul', f.total], ...(f.distance ? [['Doori', f.distance]] : []),
+        ...(f.meet ? [['Milna', f.meet]] : []), ['Baat-cheet', f.rounds.join(', ')]];
+      if (d.status === 'agreed') {
+        const theirs = store.postById(side === 'seller' ? d.buyPost : d.sellPost);
+        const who = theirs && contact(theirs);
+        const number = who?.phone?.replace(/^\+91(?=\d{10}$)/, '');
+        return { ...tell(cmd, `Deal pakki: ${f.other}, ${f.litres}, ${f.price}, kul ${f.total}.${number ? ` Unka number ${number.split('').join(' ')}.` : ''} Doodh aur paisa aap aapas mein tay kariye.`),
+          details, ...(who && { call: { name: who.name, phone: who.phone, label: number } }) };
+      }
+      if (d.status === 'declined') return tell(cmd, `${f.other} ke saath deal nahi hui.`);
+      if (d.status === 'gone') return tell(cmd, `${f.other} ke saath deal nahi ho payi: doodh kahin aur chala gaya.`);
+      if (side === 'seller' ? d.sellerOk : d.buyerOk) return { ...tell(cmd, `Aapki haan likhi hai. ${f.other} ki haan aate hi bataenge.`), details };
+      return save(cmd, (side === 'seller' ? d.saySeller : d.sayBuyer) || dealWords(f), details);
+    },
+
     bazaar_unblock(cmd, member) {
       const blocked = store.blocked(member).map((id) => ({ value: id, label: identityStore.business(id)?.name || 'Purani dukaan' }));
       if (!blocked.length) return tell(cmd, 'Aapne kisi ko block nahi kiya hai.');
@@ -345,6 +412,16 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     return !brief(spoken) ? null : isYes(spoken) ? true : isNo(spoken) ? false : null;
   };
   const answers = {
+    agent(cmd, { value, spoken, text, details }) {
+      const selling = cmd.direction === 'sell';
+      if (value === 'no' || (spoken != null && brief(spoken) && isNo(spoken) && !lone(text))) return { ...cmd, agent: false, limitPaise: null };
+      if (value === 'same' || (spoken != null && brief(spoken) && isYes(spoken) && !lone(text))) return { ...cmd, agent: true, limitPaise: cmd.pricePaise };
+      const rupee = spoken == null ? Number(value) : (details.pricePaise ? details.pricePaise / 100 : lone(text));
+      const paise = Math.round(Number(rupee) * 100);
+      if (!(paise >= 100 && paise <= 100_000)) return null;
+      if (selling ? paise > cmd.pricePaise : paise < cmd.pricePaise) return null; // a limit on the wrong side of their own rate
+      return { ...cmd, agent: true, limitPaise: paise };
+    },
     place(cmd, { value, spoken, member }) {
       const place = placeFrom(value, spoken);
       if (!place) return spoken == null ? { ...cmd, noGps: true } : null;
@@ -399,8 +476,9 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   const saves = {
     bazaar_post(cmd, member) {
       if (!mayTrade(member)) throw new BazaarError('NO_PLAN', 'Post daalne ke liye Bazaar ka plan chahiye.');
-      store.create(member, { ...cmd, quantityMl: cmd.ml });
-      return { message: 'Bazaar mein post lag gayi.', search: { direction: cmd.direction === 'sell' ? 'buy' : 'sell', milk: cmd.milk ?? null } };
+      const post = store.create(member, { ...cmd, quantityMl: cmd.ml, agent: Boolean(cmd.agent), limitPaise: cmd.limitPaise ?? null });
+      const talks = startDeals(member, post);
+      return { message: `Bazaar mein post lag gayi.${talks ? ` Sathi ne paas ke ${talks} ${cmd.direction === 'sell' ? 'kharidaron' : 'bechne walon'} se baat shuru ki. Deal banegi to aapki haan maangega.` : ''}`, search: { direction: cmd.direction === 'sell' ? 'buy' : 'sell', milk: cmd.milk ?? null } };
     },
     bazaar_alert(cmd, member) {
       if (!cmd.on) { store.clearAlerts(member); return { message: 'Alert band kar diye.' }; }
@@ -425,6 +503,13 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     bazaar_block(cmd, member) { store.block(member, store.posterOf(cmd.postId)); return { message: 'Block kar diya.' }; },
     bazaar_unblock(cmd, member) { store.unblock(member, cmd.business); return { message: 'Block hata diya.' }; },
     bazaar_report(cmd, member) { store.report(member, { postId: cmd.postId, text: cmd.text }); return { message: 'Shikayat likh li. Hum dekhenge.' }; },
+    bazaar_deal(cmd, member) {
+      const d = store.answerDeal(member, cmd.dealId, true);
+      const other = nameOf(d.sellerId === member.businessId ? d.buyerId : d.sellerId);
+      return d.status === 'agreed'
+        ? { message: 'Deal pakki.', show: { intent: 'bazaar_deal', dealId: d.id } }
+        : { message: `Aapki haan likh li. ${other} ki haan aate hi bataenge.` };
+    },
     bazaar_leave(_cmd, member) { store.leave(member); push?.forget(member.businessId); return { message: 'Bazaar chhod diya. Khata waisa hi hai.' }; },
   };
 
@@ -509,6 +594,14 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   // The open app asks for this. One thing at a time, each told to a shop only once: a match it asked for, or its own post running out.
   function nextAlert(member) {
     if (store.suspended(member)) return null;
+    // Sathi's bargaining: start talks for this shop's posts, then any deal it has not heard about yet.
+    for (const post of ownPosts(member, (p) => p.agent && p.status === 'open')) startDeals(member, post);
+    const deal = store.untoldDeal(member);
+    if (deal) {
+      const shown = preview({ text: '', intent: 'bazaar_deal', customer: null, missing: [], dealId: deal.id, operationId: randomUUID() }, member);
+      store.toldDeal(member, deal.id);
+      return shown;
+    }
     for (const { wants, milk } of store.alerts(member)) {
       const [post] = store.untold(member, search(member, { direction: wants, milk }));
       if (!post) continue;
@@ -573,6 +666,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     if (cmd.missing.length || !saves[cmd.intent]) return res.status(400).json({ ok: false, error: 'Kuch details baaki hain.' });
     try {
       const { search: after, ...out } = saveOnce(store.db, cmd, () => ({ ok: true, ...saves[cmd.intent](cmd, member) }));
+      // An agreed deal: straight on to the card with the other shop's number.
+      if (out.show) { out.next = signed(req, preview({ text: '', customer: null, missing: [], ...out.show, operationId: randomUUID() }, member)); delete out.show; }
       // A new post: read out who is already on the other side.
       if (after && search(member, after).length) {
         out.next = signed(req, preview({ text: '', intent: 'bazaar_find', customer: null, ml: null, km: 5, seen: [], matches: [], focus: null, ...after }, member));

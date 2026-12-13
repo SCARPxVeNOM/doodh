@@ -1,0 +1,18 @@
+{
+  "title": "Speaker",
+  "role": "Says every reply, question and screen word in the family's language. Keeps every number, amount and date as written.",
+  "when": "The phone's language is not Hinglish.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 6000,
+  "output": "json",
+  "checks": [
+    "keeps-numbers",
+    "keeps-slots",
+    "in-language"
+  ],
+  "memory": [
+    "translations"
+  ],
+  "handsTo": []
+}

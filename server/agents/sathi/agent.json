@@ -1,0 +1,24 @@
+{
+  "title": "Sathi",
+  "role": "Lead. Runs the conversation: works out what the family means from the last turns, writes it as one full instruction, chats back, or asks one short question.",
+  "when": "A sentence the rules cannot read alone, one that leans on earlier turns (usko, bhi, aur Suresh ka?), or a reply to a draft waiting for haan that is not yes or no.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 160,
+  "output": "json",
+  "checks": [
+    "roman-only",
+    "numbers-said",
+    "names-said",
+    "rules-read"
+  ],
+  "memory": [
+    "conversation",
+    "nicknames"
+  ],
+  "handsTo": [
+    "khata",
+    "business",
+    "app"
+  ]
+}

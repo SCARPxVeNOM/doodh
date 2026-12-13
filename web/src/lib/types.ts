@@ -7,7 +7,7 @@ export type Intent =
   | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill' | 'add_trade' | 'query_trades' | 'query_briefing' | 'query_help' | 'close_month' | 'app_nav' | 'add_vendor' | 'vendor_payment' | 'query_vendor' | 'query_vendors'
   | 'family_add' | 'family_remove' | 'family_logout'
   | 'bazaar_info' | 'bazaar_which' | 'bazaar_post' | 'bazaar_find' | 'bazaar_pickup' | 'bazaar_undo' | 'bazaar_balance' | 'bazaar_hold'
-  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave' | 'bazaar_alert';
+  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave' | 'bazaar_alert' | 'bazaar_deal';
 
 export interface Command {
   text?: string;

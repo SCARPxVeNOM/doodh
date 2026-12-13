@@ -11,6 +11,8 @@
 // that loses or changes a number, or a name it was given, is not used: the Hinglish line goes instead.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { loadAgent } from './agents/loader.js';
+import { failedCheck } from './agents/checks.js';
 
 // The screens' English words: the only screen text the Speaker will translate.
 export const SCREEN_WORDS = Object.keys(JSON.parse(readFileSync(new URL('./i18n-hinglish.json', import.meta.url), 'utf8')));
@@ -34,19 +36,12 @@ export const langOf = (req) => {
   return LANGUAGES[l] ? l : 'hinglish';
 };
 
-const digits = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]).sort().join(' ');
-// Names, amounts and dates as written: a translation must keep every number it was given.
-export const keepsNumbers = (from, to) => digits(from) === digits(to);
-const PLACEHOLDER = /\{\w+\}/g;
-const keepsSlots = (from, to) => (String(from).match(PLACEHOLDER) || []).sort().join() === (String(to).match(PLACEHOLDER) || []).sort().join();
-
-const SPEAKER = (lang) => `You translate short messages from a milk-dairy app into ${LANGUAGES[lang].name}, for a family that runs a small dairy.
-The messages are in Roman Hinglish (Hindi in English letters) or English.
-- Plain, warm, spoken style, as short as the original. ${lang === 'en' ? 'Simple Indian English.' : `Use the ${LANGUAGES[lang].name} script.`}
-- Keep every number, ₹ amount, date and digit exactly as written, in 0-9 digits.
-- Keep people's and shop names as they are (written in the target script if it has one). Keep {placeholders} untouched.
-- Common words: grahak = customer, khata = customer book, hisaab = accounts, vendor = vendor, Bazaar = Bazaar.
-Reply with a JSON array of strings: one translation per input, in the same order. Nothing else.`;
+// The Speaker's instructions are agents/speaker/system.md; what its output must keep is agents/speaker/agent.json.
+export { keepsNumbers } from './agents/checks.js';
+const SPEAKER = (lang) => loadAgent('speaker').system({
+  language: LANGUAGES[lang].name,
+  script: lang === 'en' ? 'Simple Indian English.' : `Use the ${LANGUAGES[lang].name} script.`,
+});
 
 /** agents: createAgents() (its chat and daily limit), or null. */
 export function createTranslator({ agents, cacheDir = process.env.I18N_CACHE_DIR || path.resolve('data/i18n') } = {}) {
@@ -57,14 +52,14 @@ export function createTranslator({ agents, cacheDir = process.env.I18N_CACHE_DIR
   async function batch(items, lang) {
     const raw = await agents.chat([
       { role: 'system', content: SPEAKER(lang) },
-      { role: 'user', content: JSON.stringify(items) },
+      { role: 'user', content: loadAgent('speaker').user({ lines: JSON.stringify(items) }) },
     ], Math.min(6000, 80 + items.join(' ').length * 3));
     let out = null;
     try { out = JSON.parse(String(raw).match(/\[[\s\S]*\]/)?.[0] || 'null'); } catch { out = null; }
     if (!Array.isArray(out) || out.length !== items.length) return; // left as it was
     items.forEach((from, k) => {
       const to = String(out[k] ?? '').trim();
-      if (to && keepsNumbers(from, to) && keepsSlots(from, to)) cache.set(`${lang}\n${from}`, to);
+      if (to && !failedCheck(loadAgent('speaker').checks, to, { source: from, lang })) cache.set(`${lang}\n${from}`, to);
     });
     while (cache.size > 5000) cache.delete(cache.keys().next().value);
   }

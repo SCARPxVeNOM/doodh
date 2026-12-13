@@ -1,0 +1,125 @@
+[
+ {
+  "turns": [
+   [
+    "Ramesh ka bill dikhao",
+    "Ramesh ka bill ₹1,540."
+   ]
+  ],
+  "draft": null,
+  "said": "aur Suresh ka?",
+  "reply": {
+   "kind": "instruction",
+   "book": "khata",
+   "line": "Suresh ka bill dikhao"
+  }
+ },
+ {
+  "turns": [
+   [
+    "Pooja ne 500 UPI se diye",
+    "Pooja ne ₹500 UPI se diye. Sahi hai?"
+   ]
+  ],
+  "draft": "Pooja ne 500 UPI se diye",
+  "said": "nahi 600 the, cash mein",
+  "reply": {
+   "kind": "correction",
+   "book": "khata",
+   "line": "Pooja ne 600 cash diye"
+  }
+ },
+ {
+  "turns": [
+   [
+    "Amit ki details batao",
+    "Amit roz 2 litre subah, ₹60 litre."
+   ]
+  ],
+  "draft": null,
+  "said": "usko kal doodh mat dena",
+  "reply": {
+   "kind": "instruction",
+   "book": "khata",
+   "line": "Amit ko kal doodh mat dena"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "Gupta Dairy wale ko paanch hazaar de diye online",
+  "reply": {
+   "kind": "instruction",
+   "book": "business",
+   "line": "Gupta Dairy ko paanch hazaar UPI se diye"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "Ramesh paid five hundred in cash",
+  "reply": {
+   "kind": "instruction",
+   "book": "khata",
+   "line": "Ramesh ne 500 cash diye"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "namaste, kaise ho",
+  "reply": {
+   "kind": "chat",
+   "reply": "Namaste! Main theek hoon. Boliye, aaj kya likhna hai?"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "woh wala kar do",
+  "reply": {
+   "kind": "ask",
+   "reply": "Kaunsa kaam karna hai? Grahak ka naam aur kaam boliye."
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "mere paas aaj 10 litre extra hai, 55 mein de dunga",
+  "reply": {
+   "kind": "instruction",
+   "book": "bazaar",
+   "line": "10 litre doodh bechna hai 55 rupaye litre"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "kal ke liye 20 litre kam pad raha hai, 60 tak le lunga",
+  "reply": {
+   "kind": "instruction",
+   "book": "bazaar",
+   "line": "20 litre doodh kharidna hai 60 rupaye litre"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "shaam ko jo doodh bacha hai uska kya karein",
+  "reply": {
+   "kind": "instruction",
+   "book": "bazaar",
+   "line": "doodh bechna hai shaam tak"
+  }
+ },
+ {
+  "turns": [],
+  "draft": null,
+  "said": "dark kar do screen",
+  "reply": {
+   "kind": "instruction",
+   "book": "app",
+   "line": "dark mode karo"
+  }
+ }
+]

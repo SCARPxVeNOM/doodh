@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { APP_FORMS, BUSINESS_FORMS, createAgents, leansBack, numbersIn, rulesRead, trustLine } from '../server/agents.js';
+import { APP_FORMS, BUSINESS_FORMS, createAgents, leansBack, numbersIn, rulesRead, trustLine } from '../server/agents/team.js';
 import { createTranslator, keepsNumbers } from '../server/i18n.js';
 import { parseTrade } from '../server/trade.js';
 import { parseVendor } from '../server/vendors.js';
@@ -38,6 +38,7 @@ test('what leans on earlier turns, and what the rules read alone', () => {
   assert.ok(rulesRead('Ramesh ne 500 cash diye', { customers, vendors, today }));
   assert.ok(rulesRead('Gupta Dairy ko 5000 UPI se diye', { customers, vendors, today }));
   assert.ok(!rulesRead('namaste kaise ho', { customers, vendors, today }));
+  assert.ok(rulesRead('kal 2 litre extra dena', { customers, vendors, today }), 'the rules ask whose');
 });
 
 test('an agent line may use only names and numbers the family said', () => {
@@ -61,7 +62,7 @@ function standIn(script) {
     let content = 'UNKNOWN';
     if (said && script.lead[said]) content = JSON.stringify(script.lead[said]);
     else if (/^Question/.test(last)) content = script.answer?.(last) ?? 'UNKNOWN';
-    else if (/^\[/.test(last)) content = JSON.stringify(JSON.parse(last).map(script.translate || ((s) => s)));
+    else if (/^\[/.test(last)) { const lang = /into (\w+)/.exec(messages[0].content)?.[1]; content = JSON.stringify(JSON.parse(last).map((x) => (script.translate || ((y) => y))(x, lang))); }
     return { choices: [{ message: { content } }], usage: {} };
   } } };
   return { agents: createAgents({ client }), seen };
@@ -79,7 +80,7 @@ const { agents, seen } = standIn({
   lead: LEAD,
   answer: (q) => (/Reply: సురేష్ గారు/.test(q) ? 'Suresh' : /Reply: woh doosre wale/.test(q) ? 'Pooja' : 'UNKNOWN'),
   // Suresh's read-back loses its numbers in translation; everything else is kept whole.
-  translate: (s) => (s.includes('Suresh') ? 'Suresh owes some money.' : `EN ${s}`),
+  translate: (s, lang) => (s.includes('Suresh') ? 'Suresh owes some money.' : `${lang === 'Tamil' ? 'த' : 'EN'} ${s}`),
 });
 const dairy = useTestDairy({ rephrase: null, voice: null, agents, translator: createTranslator({ agents, cacheDir: mkdtempSync(path.join(tmpdir(), 'i18n-')) }) });
 async function post(url, body, headers = {}) {
@@ -153,8 +154,8 @@ test('replies come in the language the phone asked for; a lost number keeps the 
 
 test('the screens are translated once and kept', async () => {
   const out = await post('/api/i18n', { lang: 'ta', strings: ['Spend the key on this'] });
-  assert.equal(out.strings.Customers, 'EN Customers');
-  assert.equal(out.strings['{n} days'], 'EN {n} days');
+  assert.equal(out.strings.Customers, 'த Customers');
+  assert.equal(out.strings['{n} days'], 'த {n} days');
   assert.equal(out.strings['Spend the key on this'], undefined, 'only the app\'s own words');
   const calls = seen.length;
   await post('/api/i18n', { lang: 'ta' });
@@ -204,4 +205,71 @@ test('on a signed-in dairy, the agents hear first and the Bazaar and khata route
   const paid = await call('/answer', { command: got.command, field: 'purpose', value: 'paid' });
   const saved = await call('/commit', { command: paid.command });
   assert.equal(saved.ok, true, JSON.stringify({ saved, got: got.readback, q: got.questions }));
+});
+
+test('every agent is a folder with its role, instructions, prompts and checks', async () => {
+  const { listAgents, render } = await import('../server/agents/loader.js');
+  const { CHECKS } = await import('../server/agents/checks.js');
+  const team = listAgents();
+  assert.deepEqual(team.map((a) => a.name).sort(), ['answer', 'app', 'business', 'khata', 'negotiator', 'records', 'sathi', 'speaker']);
+  for (const a of team) {
+    assert.ok(a.title && a.role && a.when && a.model, a.name);
+    assert.ok(a.systemTemplate.length > 100, `${a.name}: system.md`);
+    for (const c of a.checks) assert.ok(CHECKS[c], `${a.name}: unknown check ${c}`);
+    for (const h of a.handsTo) assert.ok(team.some((b) => b.name === h), `${a.name}: hands to ${h}`);
+  }
+  // A line that is only an empty slot disappears; other slots are filled.
+  assert.equal(render('A {{x}}\n{{gone}}\nB', { x: 1 }), 'A 1\nB');
+  assert.ok(!CHECKS['in-language']('Kis grahak ka?', { lang: 'ta', source: 'Kis grahak ka?' }), 'Tamil left in Hinglish');
+  assert.ok(CHECKS['in-language']('எந்த கஸ்டமரோட?', { lang: 'ta', source: 'Kis grahak ka?' }));
+});
+
+test('a nickname is remembered only after "haan", then used without asking the helper', async () => {
+  const first = await post('/api/parse', { text: 'kal 2 litre extra dena' });
+  const got = await post('/api/answer', { command: first.command, field: 'customer', spoken: 'సురేష్ గారు' });
+  assert.equal(got.command.customer?.name, 'Suresh Yadav');
+  let mem = await (await fetch(`${dairy.base}/api/agents`)).json();
+  assert.equal(mem.nicknames.length, 0, 'not before "haan"');
+  const paid = await post('/api/answer', { command: got.command, field: 'purpose', value: 'paid' });
+  assert.equal((await post('/api/commit', { command: paid.command })).ok, true);
+  mem = await (await fetch(`${dairy.base}/api/agents`)).json();
+  assert.deepEqual(mem.nicknames.map((n) => [n.phrase, n.name]), [['సురేష్ గారు', 'Suresh Yadav']]);
+  assert.ok(mem.agents.find((a) => a.name === 'sathi').memory.includes('nicknames'));
+  // Next time the same words settle it from memory: no helper call.
+  const asked = seen.filter((m) => m.startsWith('Question')).length;
+  const again = await post('/api/parse', { text: 'kal 1 litre extra dena' });
+  const known = await post('/api/answer', { command: again.command, field: 'customer', spoken: 'సురేష్ గారు' });
+  assert.equal(known.command.customer?.name, 'Suresh Yadav');
+  assert.equal(seen.filter((m) => m.startsWith('Question')).length, asked);
+  // And it can be forgotten.
+  assert.equal((await post('/api/agents/forget', { id: mem.nicknames[0].id })).ok, true);
+  assert.equal((await (await fetch(`${dairy.base}/api/agents`)).json()).nicknames.length, 0);
+});
+
+test('Hermes is used only when its API has no tools switched on; otherwise Sarvam answers', async () => {
+  const { createHermes, toolsIn } = await import('../server/agents/llm.js');
+  assert.deepEqual(toolsIn({ toolsets: [{ name: 'hermes-api-server', tools: ['terminal', { name: 'read_file' }] }] }), ['terminal', 'read_file']);
+  assert.deepEqual(toolsIn({ platform: 'api_server', toolsets: [] }), []);
+  const hermesWith = (toolsets) => {
+    const calls = [];
+    const fetch = async (url, init) => {
+      calls.push(new URL(url).pathname);
+      const body = url.endsWith('/toolsets') ? { toolsets } : { choices: [{ message: { content: 'from hermes' } }], usage: { prompt_tokens: 3, completion_tokens: 2 } };
+      return { ok: true, status: 200, json: async () => body, init };
+    };
+    return { calls, hermes: createHermes({ key: 'local', fetch }) };
+  };
+  const sarvam = { name: 'Sarvam AI', model: 's', status: () => ({ safe: true }), chat: async () => ({ text: 'from sarvam' }) };
+
+  const open = hermesWith([{ name: 'hermes-api-server', tools: ['terminal', 'write_file'] }]);
+  const risky = createAgents({ providers: [open.hermes, sarvam] });
+  assert.equal(await risky.chat([{ role: 'user', content: 'hi' }]), 'from sarvam');
+  assert.ok(!open.calls.includes('/v1/chat/completions'), 'nothing sent to a Hermes with tools');
+  assert.match(open.hermes.status().reason, /terminal/);
+
+  const locked = hermesWith([{ name: 'dairysathi', tools: [] }]);
+  const team = createAgents({ providers: [locked.hermes, sarvam] });
+  assert.equal(await team.chat([{ role: 'user', content: 'hi' }]), 'from hermes');
+  assert.equal(team.lastProvider(), 'Hermes');
+  assert.equal(await team.client.chat.completions({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 10 }).then((r) => r.choices[0].message.content), 'from hermes');
 });

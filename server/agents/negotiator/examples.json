@@ -1,0 +1,7 @@
+[
+ {
+  "facts": {"side": "sell", "other": "Gupta Dairy", "litres": "10 litre", "price": "₹56.50 litre", "total": "₹565", "distance": "2 km", "meet": null,
+   "rounds": ["aap: ₹60", "Gupta Dairy: ₹52", "aap: ₹58.50", "Gupta Dairy: ₹54", "aap: ₹56.50", "Gupta Dairy: ₹56.50"]},
+  "line": "Gupta Dairy, 2 km door, aapka 10 litre doodh ₹56.50 litre par lene ko taiyar hai, kul ₹565. Aapne ₹60 se shuru kiya, unhone ₹52 se, aur baat ₹56.50 par bani. Haan bolein to deal pakki."
+ }
+]

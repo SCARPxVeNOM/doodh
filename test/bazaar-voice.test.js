@@ -94,6 +94,7 @@ test('without consent a person can search but not post', async (t) => {
 test('post, find, call: the buyer hears the offer and gets the number only when asked', async (t) => {
   const { asha, bina } = await setup(t);
   await asha.say('20 litre gaay ka doodh bechna hai kal subah aath baje tak 60 rupaye litre chhe fat');
+  await asha.say('nahi'); // Sathi need not bargain: she talks to buyers herself
   await asha.yes();
   await bina.say('कल सुबह आठ बजे तक 15 लीटर दूध चाहिए');
   const posted = await bina.yes();
@@ -371,7 +372,7 @@ test('"do sau" is two hundred litres, for a post and for a sale', async (t) => {
 
 test('"badha do" and "kam karo" change the post by that much, and the rate stays a rate', async (t) => {
   const { asha } = await setup(t);
-  await asha.say('30 litre doodh bechna hai kal tak 60 rupaye'); await asha.yes();
+  await asha.say('30 litre doodh bechna hai kal tak 60 rupaye'); await asha.say('nahi'); await asha.yes();
   assert.match((await asha.fresh('meri post mein 5 litre badha do')).readback, /ab 35 litre/);
   assert.match((await asha.fresh('meri post mein 5 litre kam karo')).readback, /ab 25 litre/);
   assert.match((await asha.fresh('meri post ka rate 5 rupaye kam karo')).readback, /ab 30 litre.*₹55/);
@@ -703,13 +704,18 @@ test('compare prices by voice, cheapest first; a meeting place is said, shown an
   card = await asha.say('Clement Town');
   assert.match(card.questions[0].question, /sirf vendors ko milwata hai.*hum na kharidte hain na bechte/);
   card = await asha.say('haan');
+  assert.match(card.questions[0].question, /Sathi paas ke kharidaron se/);
+  card = await asha.say('nahi');
   assert.match(card.readback, /58 litre, milna Mandi Chowk par\.$|₹58 litre, milna Mandi Chowk par\.$/);
   await asha.yes();
   const chetan = owner('chetan', 'Chetan', 'Chetan Dairy', { lat: 30.283, lng: 78 });
   const dev = owner('dev', 'Dev', 'Dev Dairy', { lat: 30.29, lng: 78 });
   for (const [who, said] of [[chetan, '15 litre doodh bechna hai kal subah 8 baje tak, 52 rupaye litre'], [dev, '10 litre doodh bechna hai kal subah 8 baje tak']]) {
     // Each seller joins (place, consent) and posts.
-    await who.say(said); await who.say('Clement Town'); await who.say('haan'); assert.equal((await who.yes()).message, 'Bazaar mein post lag gayi.');
+    await who.say(said); await who.say('Clement Town');
+    const asked = await who.say('haan');
+    if (asked.questions[0]?.field === 'agent') await who.say('nahi'); // a rate was said: Sathi offers to bargain
+    assert.equal((await who.yes()).message, 'Bazaar mein post lag gayi.');
   }
   await bina.say('Clement Town'); // a buyer's first Bazaar sentence asks for the place
   card = await bina.fresh('sabse sasta doodh kaun de raha hai');
@@ -721,4 +727,47 @@ test('compare prices by voice, cheapest first; a meeting place is said, shown an
   assert.equal((await asha.yes()).message, 'Post badal di.');
   card = await bina.fresh('sabse sasta doodh kaun de raha hai');
   assert.match(card.readback, /milna Ganesh Mandir par/);
+});
+
+test('Sathi bargains between a seller and a buyer within their limits; both say haan, then the numbers are shared', async (t) => {
+  const { asha, bina, bazaar } = await setup(t);
+  // The seller allows bargaining down to ₹55; the buyer up to ₹58.
+  let card = await asha.say('10 litre doodh bechna hai kal subah 8 baje tak 60 rupaye litre');
+  assert.equal(card.questions[0].field, 'agent');
+  card = await asha.say('kam se kam 55');
+  assert.ok(card.details.some(([k, v]) => k === 'Sathi' && /₹55 litre/.test(v)));
+  assert.equal((await asha.yes()).message, 'Bazaar mein post lag gayi.'); // nobody to bargain with yet
+  card = await bina.say('12 litre doodh chahiye kal subah 8 baje tak 52 rupaye litre');
+  card = await bina.say('58 tak');
+  const posted = await bina.yes();
+  assert.match(posted.message, /Sathi ne paas ke 1 bechne walon se baat shuru ki/);
+  // A limit on the wrong side of one's own rate is asked again.
+  const odd = await asha.fresh('5 litre doodh bechna hai kal tak 60 rupaye');
+  assert.equal((await asha.say('70')).questions[0].field, 'agent');
+
+  // Each owner is told once, with how the bargaining went; the arithmetic is the rules'.
+  const forAsha = alertFor(asha);
+  const toAsha = await forAsha;
+  assert.equal(toAsha.command.intent, 'bazaar_deal');
+  assert.equal(toAsha.ready, true);
+  assert.match(toAsha.readback, /Bina Chai ke saath 10 litre bechne ki baat bani: ₹56\.50 litre, kul ₹565/);
+  assert.match(toAsha.readback, /aap: ₹60, Bina Chai: ₹52/);
+  assert.doesNotMatch(JSON.stringify(toAsha), /9876543211/, 'no number before both say haan');
+  asha.card = toAsha;
+  assert.match((await asha.yes()).message, /Aapki haan likh li\. Bina Chai ki haan/);
+  assert.equal(bazaar.ownPosts(asha.member)[0].leftMl, 10_000, 'nothing counted off before both say haan');
+
+  const toBina = await alertFor(bina);
+  assert.match(toBina.readback, /Asha Dairy ke saath 10 litre kharidne ki baat bani: ₹56\.50 litre/);
+  bina.card = toBina;
+  const agreed = await bina.yes();
+  assert.equal(agreed.message, 'Deal pakki.');
+  assert.match(agreed.next.readback, /Deal pakki: Asha Dairy, 10 litre, ₹56\.50 litre, kul ₹565\. Unka number 9 8 7 6 5 4 3 2 1 0/);
+  assert.equal(agreed.next.call.phone, phones.asha);
+  // The milk is counted off both posts; the seller hears the deal is done, with the buyer's number.
+  assert.equal(bazaar.ownPosts(bina.member)[0].leftMl, 2_000);
+  const done = await alertFor(asha);
+  assert.match(done.readback, /Deal pakki: Bina Chai.*Unka number 9 8 7 6 5 4 3 2 1 1/);
+  assert.equal(await alertFor(asha), null, 'told once');
+  void odd;
 });

@@ -1,0 +1,15 @@
+{
+  "title": "Records",
+  "role": "Answers a question no sentence covers (oldest customer, who pays by UPI) from a short summary of this dairy's own records. Questions only, never a save.",
+  "when": "The khata specialist says the sentence is a question.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 160,
+  "output": "line",
+  "checks": [
+    "roman-only",
+    "numbers-in-records"
+  ],
+  "memory": [],
+  "handsTo": []
+}

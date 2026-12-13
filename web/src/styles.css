@@ -946,3 +946,8 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .search { position: relative; }
 .search .mic-fill { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; }
 .mic-hint { margin: 0; font-size: 14px; color: var(--muted-foreground, #555); text-align: center; }
+
+/* Sathi's team on the Family log: one line per agent. */
+.agents-list { list-style: none; margin: 10px 0 16px; padding: 0; display: grid; gap: 8px; }
+.agents-list li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line, var(--border)); }
+.agents-panel .h3 { font-size: 1rem; font-weight: 700; margin: 6px 0 8px; }

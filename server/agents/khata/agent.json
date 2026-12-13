@@ -1,0 +1,22 @@
+{
+  "title": "Khata specialist",
+  "role": "Rewrites a sentence about this dairy's customers, or the Bazaar, into one sentence the rules read: stops, extras, payments, bills, rates, customers, Bazaar posts.",
+  "when": "Sathi's line, or a sentence, that the rules still cannot read; also any language other than Hindi and English.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 80,
+  "output": "line",
+  "retry": "Same line in Roman Hinglish, English letters only, using one of the forms.",
+  "checks": [
+    "roman-only",
+    "numbers-said",
+    "names-said",
+    "rules-read"
+  ],
+  "memory": [
+    "nicknames"
+  ],
+  "handsTo": [
+    "records"
+  ]
+}

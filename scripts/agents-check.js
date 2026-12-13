@@ -1,6 +1,6 @@
 // Checks the Sarvam agents with the real key: a few conversations and translations, printed one per line.
 // Run: npm run agents:check   (reads SARVAM_API_KEY from .env; the key itself is never printed)
-import { createAgents, rulesRead, trustLine } from '../server/agents.js';
+import { createAgents, rulesRead, trustLine } from '../server/agents/team.js';
 import { createTranslator } from '../server/i18n.js';
 
 const agents = createAgents();

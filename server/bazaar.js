@@ -52,6 +52,18 @@ const schema = `
   CREATE TABLE IF NOT EXISTS told (
     business_id TEXT NOT NULL, post_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (business_id, post_id)
   ) STRICT;
+  -- Deals Sathi worked out between a selling and a buying post (bazaar-deals.js). Both owners say haan.
+  CREATE TABLE IF NOT EXISTS deals (
+    id TEXT PRIMARY KEY, sell_post TEXT NOT NULL REFERENCES posts(id), buy_post TEXT NOT NULL REFERENCES posts(id),
+    seller_id TEXT NOT NULL, buyer_id TEXT NOT NULL, ml INTEGER NOT NULL CHECK (ml > 0), price_paise INTEGER NOT NULL CHECK (price_paise > 0),
+    rounds TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('proposed','agreed','declined','gone')),
+    seller_ok INTEGER NOT NULL DEFAULT 0, buyer_ok INTEGER NOT NULL DEFAULT 0,
+    told_seller INTEGER NOT NULL DEFAULT 0, told_buyer INTEGER NOT NULL DEFAULT 0,
+    say_seller TEXT, say_buyer TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    UNIQUE (sell_post, buy_post)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS deals_seller ON deals(seller_id, status);
+  CREATE INDEX IF NOT EXISTS deals_buyer ON deals(buyer_id, status);
   -- Same table as the khata's, so saveOnce() works here too.
   CREATE TABLE IF NOT EXISTS saves (
     operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -77,6 +89,11 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
   db.exec(schema);
   // Where the two vendors meet to hand over the milk ("Mandi chowk"), said by the poster. Added after the first release.
   if (!db.prepare('PRAGMA table_info(posts)').all().some((c) => c.name === 'meet')) db.exec('ALTER TABLE posts ADD COLUMN meet TEXT');
+  // Sathi may bargain for this post (agent = 1), down to (selling) or up to (buying) limit_paise a litre.
+  if (!db.prepare('PRAGMA table_info(posts)').all().some((c) => c.name === 'agent')) {
+    db.exec('ALTER TABLE posts ADD COLUMN agent INTEGER NOT NULL DEFAULT 0');
+    db.exec('ALTER TABLE posts ADD COLUMN limit_paise INTEGER');
+  }
   const q = (sql) => db.prepare(sql);
   const eventsOf = q('SELECT * FROM post_events WHERE post_id = ? ORDER BY version');
   const suspended = (id) => Boolean(q('SELECT 1 FROM suspensions WHERE business_id = ?').get(id));
@@ -98,6 +115,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
     return {
       id: row.id, businessId: row.business_id, accountId: row.account_id, direction: row.direction, milk: row.milk, slot: row.slot,
       fat: row.fat, quantityMl: row.quantity_ml, leftMl: left, pricePaise: row.price_paise, expiresAt: row.expires_at, version, status, meet: row.meet ?? null,
+      agent: Boolean(row.agent), limitPaise: row.limit_paise ?? null,
     };
   }
   function own(member, postId) {
@@ -143,7 +161,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
     },
     suspended: (member) => suspended(member.businessId),
 
-    create(member, { direction, milk = null, slot = null, fat = null, quantityMl, pricePaise = null, expiresAt, meet = null }) {
+    create(member, { direction, milk = null, slot = null, fat = null, quantityMl, pricePaise = null, expiresAt, meet = null, agent = false, limitPaise = null }) {
       if (!this.place(member) || !this.consented(member)) fail('NOT_JOINED', 'Pehle jagah aur number ki ijazat dijiye.');
       if (suspended(member.businessId)) fail('SUSPENDED', 'Aapka Bazaar abhi band hai.');
       checkQuantity(quantityMl);
@@ -153,6 +171,12 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       q(`INSERT INTO posts(id,business_id,account_id,direction,milk,slot,fat,quantity_ml,price_paise,expires_at,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, member.businessId, member.accountId, direction, milk, slot, fat, quantityMl, pricePaise, expiresAt, now());
       if (meet) q('UPDATE posts SET meet = ? WHERE id = ?').run(cleanMeet(meet), id);
+      if (agent && pricePaise) {
+        checkPrice(limitPaise ?? pricePaise);
+        const limit = limitPaise ?? pricePaise;
+        if (direction === 'sell' ? limit > pricePaise : limit < pricePaise) fail('BAD_LIMIT', direction === 'sell' ? 'Kam se kam rate, maange hue rate se zyada nahi ho sakta.' : 'Zyada se zyada rate, bataye hue rate se kam nahi ho sakta.');
+        q('UPDATE posts SET agent = 1, limit_paise = ? WHERE id = ?').run(limit, id);
+      }
       return own(member, id);
     },
     own,
@@ -270,6 +294,68 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       this.clearAlerts(member);
       q('DELETE FROM places WHERE business_id = ?').run(member.businessId);
       q('DELETE FROM consents WHERE business_id = ?').run(member.businessId);
+    },
+
+    /* ---- Deals Sathi worked out (bazaar-deals.js). The arithmetic is done there; this keeps them. ---- */
+    postById(id) { const row = q('SELECT * FROM posts WHERE id = ?').get(id); return row ? view(row) : null; },
+    dealBetween: (sellId, buyId) => q('SELECT id FROM deals WHERE sell_post = ? AND buy_post = ?').get(sellId, buyId)?.id ?? null,
+    dealsOfPost: (postId) => q("SELECT COUNT(*) AS n FROM deals WHERE (sell_post = ? OR buy_post = ?) AND status IN ('proposed','agreed')").get(postId, postId).n,
+    openDeal({ sell, buy, ml, pricePaise, rounds }) {
+      const id = randomUUID();
+      const done = q(`INSERT INTO deals(id,sell_post,buy_post,seller_id,buyer_id,ml,price_paise,rounds,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?, 'proposed', ?, ?) ON CONFLICT DO NOTHING`).run(id, sell.id, buy.id, sell.businessId, buy.businessId, ml, pricePaise, JSON.stringify(rounds), now(), now());
+      return done.changes ? id : null;
+    },
+    deal(id) {
+      const r = q('SELECT * FROM deals WHERE id = ?').get(id);
+      return r && { id: r.id, sellPost: r.sell_post, buyPost: r.buy_post, sellerId: r.seller_id, buyerId: r.buyer_id, ml: r.ml, pricePaise: r.price_paise,
+        rounds: JSON.parse(r.rounds), status: r.status, sellerOk: Boolean(r.seller_ok), buyerOk: Boolean(r.buyer_ok), saySeller: r.say_seller, sayBuyer: r.say_buyer, at: r.updated_at };
+    },
+    setDealWords(id, side, words) { q(`UPDATE deals SET ${side === 'seller' ? 'say_seller' : 'say_buyer'} = ? WHERE id = ?`).run(String(words).slice(0, 600), id); },
+    // A deal this shop has not been told about yet: proposals, then ones that became agreed or fell through.
+    untoldDeal(member) {
+      const r = q(`SELECT id, CASE WHEN seller_id = ? THEN 'seller' ELSE 'buyer' END AS side FROM deals
+        WHERE (seller_id = ? AND told_seller < (CASE status WHEN 'proposed' THEN 1 ELSE 2 END))
+           OR (buyer_id = ? AND told_buyer < (CASE status WHEN 'proposed' THEN 1 ELSE 2 END))
+        ORDER BY updated_at LIMIT 1`).get(member.businessId, member.businessId, member.businessId);
+      return r ? { id: r.id, side: r.side } : null;
+    },
+    toldDeal(member, id) {
+      const d = this.deal(id);
+      if (!d) return;
+      const level = d.status === 'proposed' ? 1 : 2;
+      if (d.sellerId === member.businessId) q('UPDATE deals SET told_seller = ? WHERE id = ?').run(level, id);
+      if (d.buyerId === member.businessId) q('UPDATE deals SET told_buyer = ? WHERE id = ?').run(level, id);
+    },
+    // Haan or nahi from one side. Both haan: the deal is agreed, and the milk is counted off both posts.
+    answerDeal(member, id, yes) {
+      const d = this.deal(id) || fail('GONE', 'Yeh deal ab nahi hai.');
+      const side = d.sellerId === member.businessId ? 'seller' : d.buyerId === member.businessId ? 'buyer' : fail('GONE', 'Yeh deal ab nahi hai.');
+      if (d.status !== 'proposed') fail('DONE', d.status === 'agreed' ? 'Yeh deal pehle hi pakki hai.' : 'Yeh deal ab nahi hai.');
+      if (!yes) {
+        q("UPDATE deals SET status = 'declined', updated_at = ?, told_seller = CASE WHEN seller_id = ? THEN 2 ELSE told_seller END, told_buyer = CASE WHEN buyer_id = ? THEN 2 ELSE told_buyer END WHERE id = ?")
+          .run(now(), member.businessId, member.businessId, id);
+        return this.deal(id);
+      }
+      q(`UPDATE deals SET ${side}_ok = 1, updated_at = ? WHERE id = ?`).run(now(), id);
+      const after = this.deal(id);
+      if (!(after.sellerOk && after.buyerOk)) return after;
+      const sell = this.postById(d.sellPost);
+      const buy = this.postById(d.buyPost);
+      const ml = Math.min(d.ml, sell?.leftMl ?? 0, buy?.leftMl ?? 0);
+      if (!(ml > 0) || !['open', 'paused'].includes(sell.status) || !['open', 'paused'].includes(buy.status)) {
+        q("UPDATE deals SET status = 'gone', updated_at = ?, told_seller = CASE WHEN seller_id = ? THEN 2 ELSE 0 END, told_buyer = CASE WHEN buyer_id = ? THEN 2 ELSE 0 END WHERE id = ?")
+          .run(now(), member.businessId, member.businessId, id);
+        fail('GONE', 'Is beech doodh kahin aur chala gaya, deal nahi ho payi.');
+      }
+      for (const post of [sell, buy]) {
+        q('INSERT INTO post_events(post_id,version,kind,ml,undoes,detail,account_id,at) VALUES (?,?,?,?,?,?,?,?)')
+          .run(post.id, post.version + 1, 'pickup', ml, null, JSON.stringify({ deal: id }), post.accountId, now());
+      }
+      // The one who said haan first hears it from an alert; this one hears it now.
+      q(`UPDATE deals SET status = 'agreed', ml = ?, updated_at = ?, told_seller = CASE WHEN seller_id = ? THEN 2 ELSE 0 END,
+        told_buyer = CASE WHEN buyer_id = ? THEN 2 ELSE 0 END WHERE id = ?`).run(ml, now(), member.businessId, member.businessId, id);
+      return this.deal(id);
     },
 
     // For scripts/bazaar-admin.js only.
