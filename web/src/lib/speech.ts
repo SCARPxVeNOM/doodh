@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioContext, unlockAudio } from './audio';
 import { cue } from './cues';
 import { canRecord, record, type Recording } from './recorder';
+import { getLang, speechLang, t, type Lang } from './i18n';
 
 // Minimal typing for the browser speech recognition API (Chrome/Edge expose it prefixed).
 interface SRResult { isFinal: boolean; 0: { transcript: string } }
@@ -30,6 +31,12 @@ export const usesCloudListening = cloudListening;
 
 export const canListen = Boolean(SR) || canRecord();
 
+// The browser recogniser's other guesses for the last thing it heard, sent with it to the server.
+let alternatives: { text: string; alts: string[] } | null = null;
+export function alternativesFor(text: string): string[] {
+  return alternatives && alternatives.text === text ? alternatives.alts : [];
+}
+
 export type ListenState = 'idle' | 'starting' | 'listening' | 'thinking';
 export interface ListenOptions {
   /** Start while the app is still talking; the person may answer over it, and the app then stops. */
@@ -39,33 +46,34 @@ export interface ListenOptions {
 }
 
 // Every way the mic can fail, in words that say what to do next.
+// English here; t() at the moment of failure gives the family's language.
 const MSG = {
-  insecure: 'Mic sirf https ya localhost par chalta hai. Is computer par http://localhost:3000 kholiye. Tab tak neeche likhiye.',
-  unsupported: 'Is browser mein awaaz pehchanna nahi chalta. Chrome ya Edge kholiye, ya neeche likhiye.',
-  denied: 'Is site ke liye mic band hai. Address bar ke left mein site settings dabaiye, Microphone ko Allow kariye, phir page refresh kariye.',
-  system: 'Computer ne Chrome ko mic nahi diya. Mac par: System Settings, Privacy & Security, Microphone mein Google Chrome on kariye, phir Chrome dobara kholiye.',
-  noDevice: 'Koi mic nahi mila. Mic ya headphone lagaiye, ya neeche likhiye.',
-  busy: 'Mic kisi aur app mein chal raha hai (Zoom, Meet). Use band kariye, phir dobara dabaiye.',
-  network: 'Awaaz pehchanne ki service se jud nahi paaye. Net check kariye. Brave ya Arc mein yeh nahi chalta, Chrome ya Edge kholiye.',
-  service: 'Mic theek hai, par browser ki speech service band hai. Chrome ya Edge mein kholiye, ya neeche likhiye.',
-  noSpeech: 'Kuch sunai nahi diya. Mic dabakar thoda paas se boliye.',
-  language: 'Yeh bhasha is browser mein nahi chalti. Mic ke paas bhasha mein हिंदी ya Hinglish chuniye.',
-  failed: 'Mic shuru nahi hua. Page refresh karke dobara dabaiye, ya neeche likhiye.',
-  cloudDown: 'Awaaz samajhne ki service abhi nahi mili. Ek baar phir boliye.',
-  offline: 'Net nahi hai, awaaz server tak nahi pahunchi. Net aane par phir boliye, ya neeche likhiye.',
+  insecure: "The mic only works on https or localhost. Open http://localhost:3000 on this computer. Until then, type below.",
+  unsupported: "This browser cannot recognise speech. Open Chrome or Edge, or type below.",
+  denied: "The mic is blocked for this site. Tap the site settings left of the address bar, set Microphone to Allow, then refresh the page.",
+  system: "The computer has not given Chrome the mic. On a Mac: System Settings, Privacy & Security, Microphone, turn on Google Chrome, then reopen Chrome.",
+  noDevice: "No mic found. Plug in a mic or headphones, or type below.",
+  busy: "The mic is in use by another app (Zoom, Meet). Close it, then tap again.",
+  network: "Could not reach the speech service. Check the network. It does not work in Brave or Arc; open Chrome or Edge.",
+  service: "The mic is fine, but the browser's speech service is off. Open this in Chrome or Edge, or type below.",
+  noSpeech: "Nothing was heard. Tap the mic and speak a little closer.",
+  language: "This browser does not support this language. Pick English or Hinglish in the language list.",
+  failed: "The mic did not start. Refresh the page and tap again, or type below.",
+  cloudDown: "The speech service is not available right now. Say it once more.",
+  offline: "No network, so your voice did not reach the server. Say it again when the network is back, or type below.",
 };
 
 // After a failure, find the real cause: the page, the site permission, the computer, or the device.
 async function diagnose(srError: string): Promise<string> {
-  if (!window.isSecureContext) return MSG.insecure;
-  if (srError === 'network') return MSG.network;
-  if (srError === 'no-speech') return MSG.noSpeech;
-  if (srError === 'language-not-supported') return MSG.language;
+  if (!window.isSecureContext) return t(MSG.insecure);
+  if (srError === 'network') return t(MSG.network);
+  if (srError === 'no-speech') return t(MSG.noSpeech);
+  if (srError === 'language-not-supported') return t(MSG.language);
   try {
     const st = await navigator.permissions.query({ name: 'microphone' as PermissionName });
-    if (st.state === 'denied') return MSG.denied;
+    if (st.state === 'denied') return t(MSG.denied);
   } catch { /* some browsers cannot query the microphone permission */ }
-  if (!navigator.mediaDevices?.getUserMedia) return MSG.failed;
+  if (!navigator.mediaDevices?.getUserMedia) return t(MSG.failed);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((t) => t.stop());
@@ -73,14 +81,14 @@ async function diagnose(srError: string): Promise<string> {
     return micError(e);
   }
   // The microphone itself works, so the speech service is what refused.
-  return srError === 'audio-capture' ? MSG.busy : MSG.service;
+  return srError === 'audio-capture' ? t(MSG.busy) : t(MSG.service);
 }
 function micError(e: unknown): string {
   const { name, message } = e as DOMException;
-  if (name === 'NotAllowedError') return /system/i.test(message) ? MSG.system : MSG.denied;
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return MSG.noDevice;
-  if (name === 'NotReadableError') return MSG.busy;
-  return MSG.failed;
+  if (name === 'NotAllowedError') return /system/i.test(message) ? t(MSG.system) : t(MSG.denied);
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return t(MSG.noDevice);
+  if (name === 'NotReadableError') return t(MSG.busy);
+  return t(MSG.failed);
 }
 
 // The cleaned recording, transcribed on the server. null: nothing usable came back.
@@ -104,6 +112,8 @@ export function useVoice(lang: string) {
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
+  // A tip about the last recording: too far from the mic, or too close.
+  const [hint, setHint] = useState<string | null>(null);
   const run = useRef(0); // each listen gets a number; late events from an older one are ignored
 
   const stop = useCallback(() => {
@@ -143,10 +153,11 @@ export function useVoice(lang: string) {
       setLevel(0);
       if (!got) {
         setState('idle');
-        if (!opts.quietTimeout) setError(MSG.noSpeech);
+        if (!opts.quietTimeout) setError(t(MSG.noSpeech));
         return;
       }
       if (!over) cue('heard');
+      setHint(got.quiet ? t('Your voice came through faint. Hold the phone a little closer.') : got.clipped ? t('Your voice came through too loud. Hold the phone a little further away.') : null);
       setState('thinking');
       setInterim('…');
       const out = await transcribe(got.wav, lang, over ?? undefined);
@@ -156,10 +167,10 @@ export function useVoice(lang: string) {
       if (out.text) { cloudFailures = 0; setInterim(out.text); onFinal(out.text); return; }
       setState('idle');
       setInterim('');
-      if (out.text === '') { setError(MSG.noSpeech); return; }
+      if (out.text === '') { setError(t(MSG.noSpeech)); return; }
       if (out.fallback) cloudFailures++;
       cue('error');
-      setError(out.offline ? MSG.offline : MSG.cloudDown);
+      setError(out.offline ? t(MSG.offline) : t(MSG.cloudDown));
     } catch (e) {
       if (run.current !== id) return;
       take.current = null;
@@ -173,12 +184,12 @@ export function useVoice(lang: string) {
     setError(null);
     setInterim('');
     const id = ++run.current;
-    if (!window.isSecureContext) { setError(MSG.insecure); return; }
+    if (!window.isSecureContext) { setError(t(MSG.insecure)); return; }
     if (!opts.bargeIn) stopSpeaking();
     cancelAll();
     unlockAudio();
     if (cloudListening()) { listenCloud(id, onFinal, opts); return; }
-    if (!SR) { setError(MSG.unsupported); return; }
+    if (!SR) { setError(t(MSG.unsupported)); return; }
     // The browser cannot listen and talk at once: wait for the read-back to finish.
     if (opts.bargeIn && isSpeaking()) { whenSilent(() => { if (run.current === id) listen(onFinal, { ...opts, bargeIn: false }); }); return; }
 
@@ -186,8 +197,9 @@ export function useVoice(lang: string) {
     r.lang = lang;
     r.interimResults = true;
     r.continuous = false;
-    r.maxAlternatives = 1;
+    r.maxAlternatives = 3; // the other guesses are tried when the first is not understood
     let finalText = '';
+    let others: string[] = [];
     let failure: string | null = null;
     const mine = () => rec.current === r;
 
@@ -197,7 +209,11 @@ export function useVoice(lang: string) {
       let live = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
-        if (res.isFinal) finalText += res[0].transcript; else live += res[0].transcript;
+        if (res.isFinal) {
+          finalText += res[0].transcript;
+          const alt = res as unknown as ArrayLike<{ transcript: string }>;
+          others = Array.from({ length: Math.min(alt.length, 3) }, (_, k) => alt[k]?.transcript).filter((x, k) => k > 0 && x).map((x) => x.trim());
+        } else live += res[0].transcript;
       }
       setInterim(`${finalText}${live}`);
     };
@@ -206,7 +222,7 @@ export function useVoice(lang: string) {
       if (!mine()) return;
       rec.current = null;
       const text = finalText.trim();
-      if (text) { cue('heard'); setState('thinking'); onFinal(text); return; }
+      if (text) { alternatives = { text, alts: others }; cue('heard'); setState('thinking'); onFinal(text); return; }
       setState('idle');
       if (failure && !(opts.quietTimeout && failure === 'no-speech')) diagnose(failure).then(setError);
     };
@@ -225,7 +241,7 @@ export function useVoice(lang: string) {
 
   useEffect(() => () => { run.current++; cancelAll(); }, []);
 
-  return { state, setState, interim, setInterim, error, setError, listen, stop, level };
+  return { state, setState, interim, setInterim, error, setError, listen, stop, level, hint, setHint };
 }
 
 /* ---- Read-back ---- */
@@ -273,7 +289,22 @@ const MONTHS: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: '
 
 // What the screen shows, said the way a person would say it: "₹4,040" is "4040 rupaye", not "rupaye
 // 4,040"; "dedh litre (1.5 L)" is just "dedh litre"; "29 Nov – 1 Dec" is "29 November se 1 December".
-export function spokenText(text: string): string {
+export function spokenText(text: string, lang: Lang = getLang()): string {
+  // English: "₹4,040" is "4040 rupees", a range is "to". Other scripts: the voice reads ₹ and dates itself.
+  if (lang !== 'hinglish') {
+    const en = lang === 'en';
+    return text
+      .replace(/\s*\((\d+(?:\.\d+)?)\s?L\)/g, '')
+      .replace(/₹\s?([\d,]+)(?:\.(\d{1,2}))?/g, (_m, r: string, p?: string) => (en ? `${r.replace(/,/g, '')} rupees${p && Number(p) ? ` ${Number(p.padEnd(2, '0'))} paise` : ''}` : `₹${r.replace(/,/g, '')}${p ? `.${p}` : ''}`))
+      .replace(/(\d)\s?L\b/g, en ? '$1 litres' : '$1 L')
+      .replace(/\b(\d{1,2})\s(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_m, d: string, mo: string) => `${d} ${MONTHS[mo]}`)
+      .replace(/\s*–\s*/g, en ? ' to ' : ' – ')
+      .replace(/\s*—\s*/g, ', ')
+      .replace(/\b(\d{10})\b/g, (n) => n.split('').join(' '))
+      .replace(/[“”"()]/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
   return text
     .replace(/\s*\((\d+(?:\.\d+)?)\s?L\)/g, '')
     .replace(/₹\s?([\d,]+)(?:\.(\d{1,2}))?/g, (_m, r: string, p?: string) => `${r.replace(/,/g, '')} rupaye${p && Number(p) ? ` ${Number(p.padEnd(2, '0'))} paise` : ''}`)
@@ -293,9 +324,10 @@ export function spokenText(text: string): string {
 function speakWithBrowser(clean: string, then?: () => void) {
   if (!('speechSynthesis' in window)) { then?.(); nowSilent(); return; }
   const u = new SpeechSynthesisUtterance(clean);
-  u.lang = 'hi-IN';
+  // The phone's own voice for the app's language; its best Hindi voice for Hinglish and Hindi.
+  u.lang = speechLang();
   u.rate = 0.95; // a touch slower than default: calmer, easier to follow
-  const voice = bestVoice || pickVoice();
+  const voice = u.lang === 'hi-IN' ? bestVoice || pickVoice() : null;
   if (voice) u.voice = voice;
   let done = false;
   // A read-back cut short (the user tapped the mic) must not trigger the follow-up listen.
@@ -326,7 +358,7 @@ export function speak(text: string, then?: () => void) {
   const talk = { abort: new AbortController(), done: false } as NonNullable<typeof cloudTalk>;
   cloudTalk = talk;
   const fallback = () => { if (cloudTalk === talk) { cloudTalk = null; speakWithBrowser(clean, then); } };
-  fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: clean }), signal: talk.abort.signal })
+  fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-lang': getLang() }, body: JSON.stringify({ text: clean }), signal: talk.abort.signal })
     .then(async (res) => {
       if (res.status !== 200) return fallback();
       const audio = await ctx.decodeAudioData(await res.arrayBuffer());

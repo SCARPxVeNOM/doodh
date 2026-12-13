@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SummaryDay } from '../lib/types';
 import { fmtDate, rs, weekday } from '../lib/format';
+import { t } from '../lib/i18n';
 
 // Litres per day, one series: a 2px line over a light wash, y from zero, a crosshair that
 // snaps to the nearest day, the same readout on arrow keys, and a table for everything.
@@ -45,7 +46,7 @@ export function DailyChart({ days, today, loading }: { days: SummaryDay[]; today
   const area = n ? `${line}L${x(n - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z` : '';
   // Date labels at least ~58px apart; the last one (today) always shows.
   const every = Math.max(1, Math.ceil((58 * (n - 1)) / Math.max(plotW, 1)));
-  const label = (d: string) => (d === today ? 'Aaj' : fmtDate(d));
+  const label = (d: string) => (d === today ? t('Today') : fmtDate(d));
 
   function pick(clientX: number) {
     const r = wrap.current?.getBoundingClientRect();
@@ -107,20 +108,20 @@ export function DailyChart({ days, today, loading }: { days: SummaryDay[]; today
         {a && (
           <div className="chart-tip" style={{ left: tipLeft }}>
             <strong>{litres(a.litres)}</strong>
-            <span>{a.date === today ? 'Aaj' : weekday(a.date)}, {fmtDate(a.date)}</span>
+            <span>{a.date === today ? t('Today') : weekday(a.date)}, {fmtDate(a.date)}</span>
             <span>{rs(a.amount)} ka doodh{a.received ? `, ${rs(a.received)} aaye` : ''}</span>
           </div>
         )}
       </div>
       <p className="sr-only" aria-live="polite">{a ? say(a) : ''}</p>
       <details className="chart-table">
-        <summary>Table mein dekhiye</summary>
+        <summary>{t('See it as a table')}</summary>
         <table>
           <thead><tr><th scope="col">Din</th><th scope="col" className="r">Doodh</th><th scope="col" className="r">Mol</th><th scope="col" className="r">Aaye</th></tr></thead>
           <tbody>
             {[...days].reverse().map((d) => (
               <tr key={d.date}>
-                <td>{d.date === today ? 'Aaj' : weekday(d.date)}, {fmtDate(d.date)}</td>
+                <td>{d.date === today ? t('Today') : weekday(d.date)}, {fmtDate(d.date)}</td>
                 <td className="r">{litres(d.litres)}</td>
                 <td className="r">{rs(d.amount)}</td>
                 <td className="r">{d.received ? rs(d.received) : '–'}</td>

@@ -7,6 +7,8 @@ import { Logo } from './Logo';
 import { MicFill } from './MicFill';
 import { setCloudVoice, speak } from '../lib/speech';
 import { disablePush } from '../lib/push';
+import { LanguagePicker } from './LanguagePicker';
+import { t, useLang } from '../lib/i18n';
 
 export interface Member { accountId: string; businessId: string; name: string }
 interface Session { privateMode: boolean; member: Member | null }
@@ -52,7 +54,7 @@ export default function SessionGate({ children }: { children: (member: Member | 
     await api('/api/auth/logout', { method: 'POST', body: {} });
     announceSessionChange();
   }
-  if (error) return <main className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p role="alert">{error}</p><Button onClick={reloadSession}>Phir koshish karein</Button></main>;
+  if (error) return <main className="main"><h1 className="page-title">{t('Could not reach the server')}</h1><p role="alert">{error}</p><Button onClick={reloadSession}>{t('Try again')}</Button></main>;
   if (!session) return null;
   if (session.privateMode && !session.member) return <PhoneLogin />;
   return children(session.member, logout);
@@ -62,6 +64,7 @@ type Verified = { status: 'signed_in' } | { status: 'new'; ticket: string } | { 
 type Step = { at: 'phone' } | { at: 'code' } | { at: 'invited'; ticket: string; dairy: string; name: string } | { at: 'profile'; ticket: string };
 
 function PhoneLogin() {
+  useLang();
   // Nobody is signed in yet, so the server's speech service is not open: the phone's own is used here.
   useEffect(() => { setCloudVoice(false); }, []);
   const [step, setStep] = useState<Step>({ at: 'phone' });
@@ -84,7 +87,7 @@ function PhoneLogin() {
       if (step.at === 'phone') {
         const sent = await post<{ ok: boolean; mockCode?: string }>('code', { phone: international });
         setMockCode(sent.mockCode || '');
-        if (sent.mockCode) speak(`Mock SMS aaya. Code hai ${sent.mockCode.split('').join(' ')}.`);
+        if (sent.mockCode) speak(t('Mock SMS arrived. The code is {code}.', { code: sent.mockCode.split('').join(' ') }));
         setStep({ at: 'code' });
       } else if (step.at === 'code') {
         const result = await post<Verified>('login', { phone: international, code });
@@ -96,34 +99,34 @@ function PhoneLogin() {
         else await post('register', { ticket: step.ticket, name, locality });
         announceSessionChange();
       }
-    } catch (e) { setError(e instanceof Error ? e.message : 'Phir koshish karein.'); }
+    } catch (e) { setError(e instanceof Error ? e.message : t('Please try again.')); }
     finally { setBusy(false); }
   }
   function restart() { setStep({ at: 'phone' }); setCode(''); setError(''); }
   const field = 'rounded-lg border border-input bg-background p-2 text-base text-foreground';
-  const go = { phone: 'SMS code mangaiye', code: 'Aage badhein', invited: 'Haan, judna hai', profile: 'Khata kholein' }[step.at];
+  const go = t({ phone: 'Get SMS code', code: 'Continue', invited: 'Yes, join', profile: 'Open my book' }[step.at]);
   return <main className="mx-auto my-12 w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground">
-    <div className="wordmark"><Logo /><span className="wordmark-text">Dairy<span>Sathi</span></span></div>
-    <h1 className="page-title">{step.at === 'invited' ? `${step.name}, ${step.dairy} mein judna hai?` : 'Apna khata kholein'}</h1>
+    <div className="wordmark login-head"><Logo /><span className="wordmark-text">Dairy<span>Sathi</span></span><LanguagePicker agentsOn className="lang-pick login-lang" /></div>
+    <h1 className="page-title">{step.at === 'invited' ? t('{name}, join {dairy}?', { name: step.name, dairy: step.dairy }) : t('Open your dairy book')}</h1>
     <form className="grid gap-4" onSubmit={submit}>
-      {(step.at === 'phone' || step.at === 'code') && <label className="grid gap-1">Mobile number<span className="fill-row"><input className={field} autoComplete="tel" type="tel" placeholder="98765 43210" required readOnly={step.at === 'code'} value={phone} onChange={e => setPhone(e.target.value)} />{step.at === 'phone' && <MicFill digits label="Number boliye" ask="Apna mobile number boliye, ek ek ank." onHeard={setPhone} />}</span></label>}
-      {step.at === 'code' && <label className="grid gap-1">SMS ka code<span className="fill-row"><input className={field} inputMode="numeric" autoComplete="one-time-code" autoFocus required value={code} onChange={e => setCode(e.target.value.trim())} /><MicFill digits label="Code boliye" ask="SMS mein aaya code boliye." onHeard={setCode} /></span></label>}
+      {(step.at === 'phone' || step.at === 'code') && <label className="grid gap-1">{t('Mobile number')}<span className="fill-row"><input className={field} autoComplete="tel" type="tel" placeholder="98765 43210" required readOnly={step.at === 'code'} value={phone} onChange={e => setPhone(e.target.value)} />{step.at === 'phone' && <MicFill digits label={t('Say the number')} ask={t('Say your mobile number, one digit at a time.')} onHeard={setPhone} />}</span></label>}
+      {step.at === 'code' && <label className="grid gap-1">{t('SMS code')}<span className="fill-row"><input className={field} inputMode="numeric" autoComplete="one-time-code" autoFocus required value={code} onChange={e => setCode(e.target.value.trim())} /><MicFill digits label={t('Say the code')} ask={t('Say the code from the SMS.')} onHeard={setCode} /></span></label>}
       {step.at === 'code' && mockCode && (
         <div className="mock-sms" role="status">
           <span>Mock SMS · DairySathi</span>
-          <strong>Aapka code {mockCode} hai</strong>
-          <Button type="button" variant="outline" size="sm" onClick={() => setCode(mockCode)}>Code bhariye</Button>
+          <strong>{t('Your code is {code}', { code: mockCode })}</strong>
+          <Button type="button" variant="outline" size="sm" onClick={() => setCode(mockCode)}>{t('Fill in the code')}</Button>
         </div>
       )}
-      {step.at === 'invited' && <p>Aap is dairy ka poora khata dekh aur badal sakenge.</p>}
+      {step.at === 'invited' && <p>{t('You will be able to see and change this dairy\'s whole book.')}</p>}
       {step.at === 'profile' && <>
-        <label className="grid gap-1">Aapka naam<span className="fill-row"><input className={field} autoComplete="name" autoFocus required maxLength={200} value={name} onChange={e => setName(e.target.value)} /><MicFill label="Naam boliye" ask="Aapka naam kya hai?" onHeard={setName} /></span></label>
-        <label className="grid gap-1">Gaon ya mohalla<span className="fill-row"><input className={field} required maxLength={200} value={locality} onChange={e => setLocality(e.target.value)} /><MicFill label="Jagah boliye" ask="Aapka gaon ya mohalla kaunsa hai?" onHeard={setLocality} /></span></label>
+        <label className="grid gap-1">{t('Your name')}<span className="fill-row"><input className={field} autoComplete="name" autoFocus required maxLength={200} value={name} onChange={e => setName(e.target.value)} /><MicFill label={t('Say your name')} ask={t('What is your name?')} onHeard={setName} /></span></label>
+        <label className="grid gap-1">{t('Village or neighbourhood')}<span className="fill-row"><input className={field} required maxLength={200} value={locality} onChange={e => setLocality(e.target.value)} /><MicFill label={t('Say the place')} ask={t('Which village or neighbourhood are you in?')} onHeard={setLocality} /></span></label>
       </>}
       {error && <p role="alert">{error}</p>}
-      <Button type="submit" disabled={busy}>{busy ? 'Rukiye…' : go}</Button>
-      {step.at === 'invited' && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setError(''); setStep({ at: 'profile', ticket: step.ticket }); }}>Nahi, apna alag khata kholein</Button>}
-      {step.at !== 'phone' && <Button variant="ghost" type="button" disabled={busy} onClick={restart}>Number badlein ya naya code mangayein</Button>}
+      <Button type="submit" disabled={busy}>{busy ? t('Please wait…') : go}</Button>
+      {step.at === 'invited' && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setError(''); setStep({ at: 'profile', ticket: step.ticket }); }}>{t('No, open a book of my own')}</Button>}
+      {step.at !== 'phone' && <Button variant="ghost" type="button" disabled={busy} onClick={restart}>{t('Change the number or get a new code')}</Button>}
     </form>
   </main>;
 }

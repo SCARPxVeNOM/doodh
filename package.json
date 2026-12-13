@@ -18,7 +18,8 @@
     "test": "node --test test/*.test.js",
     "ai:compare": "node --env-file-if-exists=.env scripts/ai-compare.js",
     "sarvam:check": "node --env-file-if-exists=.env scripts/sarvam-check.js",
-    "voice:check": "node --env-file-if-exists=.env scripts/voice-check.js"
+    "voice:check": "node --env-file-if-exists=.env scripts/voice-check.js",
+    "agents:check": "node --env-file-if-exists=.env scripts/agents-check.js"
   },
   "dependencies": {
     "express": "^4.22.3",

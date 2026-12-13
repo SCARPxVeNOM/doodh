@@ -584,6 +584,13 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .lang-pick select option { color: var(--ink); background: var(--paper); }
 .lang-pick select:focus-visible { outline: none; }
 .lang-pick:focus-within { outline: 3px solid var(--hero-ink); outline-offset: 2px; }
+/* The app-wide language switch: in the sidebar, the phone header and the sign-in card. */
+.app-lang { margin-top: 0; border-color: var(--line, var(--border)); background: var(--card, transparent); color: var(--ink, var(--foreground)); }
+.app-lang select { field-sizing: content; max-width: 9em; }
+.head-lang { height: 32px; padding: 0 6px 0 9px; }
+.head-lang select { font-size: 0.85rem; max-width: 6.5em; }
+.login-head { display: flex; align-items: center; gap: 10px; }
+.login-head .login-lang { margin: 0 0 0 auto; }
 
 
 /* ---------- Bolo: one mic, nothing else ----------
@@ -933,3 +940,9 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .mock-sms span { font-size: 12px; color: var(--muted-foreground, #666); }
 .mock-sms strong { font-size: 18px; letter-spacing: 0.04em; }
 .mock-sms button { justify-self: start; }
+
+/* Voice-first buttons on a page head, and the tip about mic distance. */
+.head-actions { display: flex; align-items: center; gap: 6px; }
+.search { position: relative; }
+.search .mic-fill { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; }
+.mic-hint { margin: 0; font-size: 14px; color: var(--muted-foreground, #555); text-align: center; }

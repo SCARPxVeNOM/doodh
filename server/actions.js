@@ -5,6 +5,8 @@ import { audit, tx } from './db.js';
 import { finalBillDraft, finalizeBill } from './final-bill.js';
 import { addDays, dateRange, eachDay, fmtDate, fmtDates, fmtMonth, fmtSpan, monthOf, parseISO, prevMonth, toISO } from './dates.js';
 import { tradeQuestions, tradeReadback, tradeDetails, validateTrade } from './trade.js';
+import { validateVendor, vendorIn, vendorQuestions, vendorReadback } from './vendors.js';
+import { normalise as norm } from './parser.js';
 import { loadCustomerContext, dayPlan, deliveredLitres, compensationChargeForRange, compensationEligible, computeLedger, rateOn } from './ledger.js';
 
 export const fmtQty = (q) => {
@@ -19,6 +21,7 @@ const slotHi = (s) => (s === 'evening' ? 'shaam' : 'subah');
 
 export function questions(cmd, customers, today) {
   if (cmd.intent === 'add_trade') return tradeQuestions(cmd, today);
+  if (cmd.intent === 'add_vendor' || cmd.intent === 'vendor_payment') return vendorQuestions(cmd);
   const qs = [];
   for (const f of cmd.missing) {
     if (f === 'customer') {
@@ -99,8 +102,8 @@ function resumeTargets(db, cmd) {
 /* ---------------- Records a voice edit touches ---------------- */
 
 // Every save notes what it created ("undo") and what it cancelled ("restore"), so it can be taken back later.
-const TABLES = ['events', 'payments', 'schedules', 'rates', 'trades'];
-const emptySet = () => ({ events: [], payments: [], schedules: [], rates: [], trades: [], customers: [] });
+const TABLES = ['events', 'payments', 'schedules', 'rates', 'trades', 'vendor_payments'];
+const emptySet = () => ({ events: [], payments: [], schedules: [], rates: [], trades: [], vendor_payments: [], customers: [], vendors: [] });
 const setSize = (set) => (set ? Object.values(set).reduce((n, ids) => n + (ids?.length || 0), 0) : 0);
 const parseDetail = (row) => { try { return JSON.parse(row.detail || '{}') || {}; } catch { return {}; } };
 const ordinal = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
@@ -145,6 +148,11 @@ export function describeSet(db, set) {
   }
   for (const id of set.rates || []) { const r = db.prepare('SELECT * FROM rates WHERE id=?').get(id); if (r) lines.push(`${fmtDate(r.effective_from)} se rate ${fmtRs(r.rate)}/litre`); }
   for (const id of set.customers || []) { const r = db.prepare('SELECT name FROM customers WHERE id=?').get(id); if (r) lines.push(`naya grahak ${r.name}`); }
+  for (const id of set.vendors || []) { const r = db.prepare('SELECT name FROM vendors WHERE id=?').get(id); if (r) lines.push(`naya vendor ${r.name}`); }
+  for (const id of set.vendor_payments || []) {
+    const r = db.prepare('SELECT p.*, v.name FROM vendor_payments p JOIN vendors v ON v.id = p.vendor_id WHERE p.id=?').get(id);
+    if (r) lines.push(`vendor ${r.name} ${r.direction === 'out' ? 'ko' : 'se'} ${fmtRs(r.amount)} ${r.direction === 'out' ? 'diye' : 'aaye'}`);
+  }
   for (const id of set.trades || []) {
     const r = db.prepare('SELECT * FROM trades WHERE id=?').get(id);
     if (r) lines.push(`vyapar ki entry: ${r.party} ${r.direction === 'purchase' ? 'se' : 'ko'} ${r.qty} litre, ${fmtRs(r.amount)}`);
@@ -235,7 +243,8 @@ export function lastSave(db, { actor, customerId }) {
     const live = { ...emptySet(), ...(d.undo || {}) };
     const dead = { ...emptySet(), ...(d.restore || {}) };
     const stillOn = TABLES.some((t) => live[t].some((id) => db.prepare(`SELECT 1 FROM ${t} WHERE id=? AND status='confirmed'`).get(id)))
-      || live.customers.some((id) => db.prepare('SELECT 1 FROM customers WHERE id=? AND active=1').get(id));
+      || live.customers.some((id) => db.prepare('SELECT 1 FROM customers WHERE id=? AND active=1').get(id))
+      || live.vendors.some((id) => db.prepare('SELECT 1 FROM vendors WHERE id=? AND active=1').get(id));
     const stillOff = TABLES.some((t) => dead[t].some((id) => db.prepare(`SELECT 1 FROM ${t} WHERE id=? AND status='voided'`).get(id)));
     const fieldsLive = d.fields && row.customer_id && Object.entries(d.fields).some(([k, [, now]]) => db.prepare(`SELECT ${k === 'name' ? 'name' : 'phone'} v FROM customers WHERE id=?`).get(row.customer_id)?.v === now);
     if (stillOn || stillOff || fieldsLive) return { row, detail: d };
@@ -288,7 +297,9 @@ export function readback(cmd) {
     case 'payment': return `${who} se ${cmd.amount != null ? fmtRs(cmd.amount) : 'payment'}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.${cmd.full && cmd.amount != null ? ' Poora baaki chuk gaya, hisaab clear.' : ''}`;
     case 'query_customers': return 'Grahakon ki list dekh rahe hain.';
     case 'query_list': return 'Grahakon ki list mein dekh rahe hain.';
-    case 'add_trade': return tradeReadback(cmd);
+    case 'add_trade': return tradeReadback(cmd) + (cmd.newVendor ? ` ${cmd.party} vendor list mein bhi jud jayega.` : '');
+    case 'add_vendor': case 'vendor_payment': return vendorReadback(cmd);
+    case 'query_vendor': case 'query_vendors': return 'Vendors ka hisaab dekh rahe hain.';
     case 'query_trades': return 'Vyapar ka hisaab dekh rahe hain.';
     case 'ask_ai': return cmd.answer || '';
     case 'add_customer': {
@@ -393,7 +404,7 @@ function checks(db, cmd, today) {
 }
 
 // Answers to questions: shown and spoken straight away, nothing to save.
-export const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'query_trades', 'ask_ai']);
+export const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'query_trades', 'query_vendor', 'query_vendors', 'ask_ai']);
 
 export const CAUTION = 'Dhyan dijiye, poori baat samajh nahi aayi. Sirf itna likha jayega: ';
 
@@ -441,6 +452,12 @@ function previewOf(db, cmd, customers, today, opts = {}) {
     return info(cmd.due < -0.5 ? `${name} ka hisaab pehle se clear hai, ${fmtRs(-cmd.due)} advance jama hai.` : `${name} ka hisaab pehle se clear hai, kuch baaki nahi.`);
   }
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
+  if (cmd.intent === 'add_trade' && cmd.party) {
+    // Linked to the vendor of that name; a new name becomes a new vendor when it is saved.
+    const vendors = db.prepare('SELECT id, name FROM vendors WHERE active=1').all();
+    const v = vendorIn(norm(cmd.party).sk, vendors);
+    cmd = { ...cmd, vendorId: v?.id ?? null, party: v?.name ?? cmd.party, newVendor: !v };
+  }
   if (cmd.intent === 'add_trade') {
     const same = ready && db.prepare("SELECT 1 FROM trades WHERE status='confirmed' AND date=? AND direction=? AND lower(party)=lower(?) AND qty=? AND amount=?").get(cmd.date, cmd.direction, cmd.party, cmd.qty, cmd.amount);
     if (same) warnings.push('Aisi hi entry is tareekh ko pehle se likhi hai.');
@@ -575,7 +592,7 @@ function stopPlan(db, cmd) {
 
 export const isRealDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && toISO(parseISO(s)) === s;
 const SAVEABLE = new Set(['skip', 'extra', 'temp_qty', 'ongoing_qty', 'slot_change', 'ongoing_slot', 'rate', 'not_received', 'payment', 'add_customer', 'resume',
-  'cancel', 'undo_last', 'fix_payment', 'stop', 'restart', 'update_customer', 'add_trade']);
+  'cancel', 'undo_last', 'fix_payment', 'stop', 'restart', 'update_customer', 'add_trade', 'add_vendor', 'vendor_payment']);
 const PER_DAY = new Set(['skip', 'extra', 'temp_qty', 'slot_change', 'not_received']);
 // Saves that change earlier records: the family log says what was done, in the past tense.
 const EDITS = new Set(['cancel', 'fix_payment', 'stop', 'restart', 'update_customer']);
@@ -601,6 +618,12 @@ export function validate(db, cmd, today, actor = null) {
   const slotOk = (v) => v === 'morning' || v === 'evening';
   const QTY = 'Doodh ki matra sahi nahi hai (0.05 se 100 litre).';
 
+  if (cmd.intent === 'add_vendor' || cmd.intent === 'vendor_payment') {
+    const wrong = validateVendor(db, cmd, today);
+    if (wrong) return wrong;
+    cmd.text = typeof cmd.text === 'string' ? cmd.text.slice(0, 600) : null;
+    return null;
+  }
   if (cmd.intent === 'add_trade') {
     const wrong = validateTrade(cmd, today);
     if (wrong) return wrong;
@@ -852,9 +875,26 @@ export function commit(db, cmd, actor, { force = false, today }) {
         message = `${cmd.customer.name}: ${fmtDate(cmd.from)} se phir roz ${fmtQty(qty)} ${slotHi(plan.slot)}.`;
         break;
       }
+      case 'add_vendor': {
+        made.vendors.push(id(db.prepare('INSERT INTO vendors (name, phone, created_by) VALUES (?,?,?)').run(cmd.name, cmd.phone || null, actor)));
+        message = `${cmd.name} vendor list mein jud gaye.`;
+        logCustomer = null;
+        break;
+      }
+      case 'vendor_payment': {
+        made.vendor_payments.push(id(db.prepare('INSERT INTO vendor_payments (vendor_id, date, amount, direction, mode, source_text, recorded_by) VALUES (?,?,?,?,?,?,?)')
+          .run(cmd.vendor.id, cmd.date, cmd.amount, cmd.direction, cmd.mode, src, actor)));
+        message = `Vendor ${cmd.vendor.name} ${cmd.direction === 'out' ? 'ko' : 'se'} ${fmtRs(cmd.amount)} likh diya.`;
+        logCustomer = null;
+        break;
+      }
       case 'add_trade': {
-        made.trades.push(id(db.prepare('INSERT INTO trades (date, direction, party, qty, rate, amount, source_text, recorded_by) VALUES (?,?,?,?,?,?,?,?)')
-          .run(cmd.date, cmd.direction, cmd.party, cmd.qty, cmd.rate, cmd.amount, src, actor)));
+        // The vendor of that name, or a new one: the business book always knows whom.
+        const vendors = db.prepare('SELECT id, name FROM vendors WHERE active=1').all();
+        let vendorId = vendorIn(norm(cmd.party).sk, vendors)?.id;
+        if (!vendorId) { vendorId = id(db.prepare('INSERT INTO vendors (name, created_by) VALUES (?,?)').run(cmd.party, actor)); made.vendors.push(vendorId); }
+        made.trades.push(id(db.prepare('INSERT INTO trades (date, direction, party, qty, rate, amount, source_text, recorded_by, vendor_id) VALUES (?,?,?,?,?,?,?,?,?)')
+          .run(cmd.date, cmd.direction, cmd.party, cmd.qty, cmd.rate, cmd.amount, src, actor, vendorId)));
         message = `Vyapar ki entry likh di: ${cmd.party}, ${cmd.qty} litre, ${fmtRs(cmd.amount)}.`;
         logCustomer = null;
         break;
@@ -895,6 +935,7 @@ function undoInner(db, actor, saveId) {
     for (const rowId of dead[t]) count += db.prepare(`UPDATE ${t} SET status='confirmed', voided_by=NULL, voided_at=NULL WHERE id=? AND status='voided'`).run(rowId).changes;
   }
   for (const c of live.customers) count += db.prepare('UPDATE customers SET active=0 WHERE id=? AND active=1').run(c).changes;
+  for (const v of live.vendors) count += db.prepare('UPDATE vendors SET active=0 WHERE id=? AND active=1').run(v).changes;
   if (d.fields && row.customer_id) {
     for (const [k, [before, after]] of Object.entries(d.fields)) {
       if (k === 'name' || k === 'phone') count += db.prepare(`UPDATE customers SET ${k}=? WHERE id=? AND ${k} IS ?`).run(before, row.customer_id, after).changes;

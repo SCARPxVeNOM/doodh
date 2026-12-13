@@ -132,6 +132,30 @@ CREATE TABLE IF NOT EXISTS trades (
   voided_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_trades_date ON trades(date);
+-- The businesses a dairy buys from or sells to. Never households.
+CREATE TABLE IF NOT EXISTS vendors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- Money between the dairy and a vendor: 'in' received, 'out' paid.
+CREATE TABLE IF NOT EXISTS vendor_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vendor_id INTEGER NOT NULL REFERENCES vendors(id),
+  date TEXT NOT NULL,
+  amount REAL NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+  mode TEXT NOT NULL CHECK (mode IN ('cash','upi')),
+  source_text TEXT,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  recorded_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  voided_by TEXT,
+  voided_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
 CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
 
@@ -167,6 +191,8 @@ function migrate(db) {
     if (!c.has('voided_at')) db.exec(`ALTER TABLE ${t} ADD COLUMN voided_at TEXT`);
   }
   // A save that was taken back ("Wapas lo", "abhi wala wapas lo") is marked, so it is not taken back twice.
+  // A business entry names its vendor, once the vendor book exists.
+  if (!cols('trades').has('vendor_id')) db.exec('ALTER TABLE trades ADD COLUMN vendor_id INTEGER REFERENCES vendors(id)');
   if (!cols('audit').has('undone')) db.exec('ALTER TABLE audit ADD COLUMN undone INTEGER NOT NULL DEFAULT 0');
 }
 
@@ -193,5 +219,5 @@ export function audit(db, actor, action, customerId, detail) {
 }
 
 export function resetDb(db) {
-  db.exec("DELETE FROM saves; DELETE FROM trades; DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'trades', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
+  db.exec("DELETE FROM saves; DELETE FROM vendor_payments; DELETE FROM trades; DELETE FROM vendors; DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'trades', 'vendors', 'vendor_payments', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
 }

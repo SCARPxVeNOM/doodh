@@ -1,6 +1,8 @@
+import { t } from './i18n';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS_HI = ['Ravivaar', 'Somvaar', 'Mangalvaar', 'Budhvaar', 'Guruvaar', 'Shukravaar', 'Shanivaar'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export const rs = (n: number) => {
   const v = Number(n);
@@ -9,15 +11,15 @@ export const rs = (n: number) => {
 
 export const fmtDate = (s?: string | null) => (s ? `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]}` : '');
 export const fmtMonth = (m: string) => `${MONTHS_FULL[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
-export const weekday = (s: string) => DAYS_HI[new Date(`${s}T00:00:00Z`).getUTCDay()];
+export const weekday = (s: string) => t(DAYS[new Date(`${s}T00:00:00Z`).getUTCDay()]);
 
 export const qtyLabel = (q?: number | null) => {
   if (q == null) return '';
-  const named: Record<number, string> = { 0.25: 'Paav', 0.5: '½ L', 0.75: '¾ L', 1.5: '1½ L', 2.5: '2½ L' };
+  const named: Record<number, string> = { 0.25: t('¼ L'), 0.5: '½ L', 0.75: '¾ L', 1.5: '1½ L', 2.5: '2½ L' };
   return named[q] || `${q} L`;
 };
 
-export const slotLabel = (s?: string | null) => (s === 'evening' ? 'Shaam' : 'Subah');
+export const slotLabel = (s?: string | null) => (s === 'evening' ? t('Evening') : t('Morning'));
 
 export const addDays = (s: string, n: number) => {
   const t = new Date(`${s}T00:00:00Z`);
@@ -54,7 +56,7 @@ export function fmtSpan(from: string, to: string) {
 
 export function fmtDateList(list: string[]) {
   if (!list.length) return '';
-  return list.length > 1 ? `${fmtDateSpan(list)} (${new Set(list).size} din)` : fmtDate(list[0]);
+  return list.length > 1 ? `${fmtDateSpan(list)} (${t('{n} days', { n: new Set(list).size })})` : fmtDate(list[0]);
 }
 
 // Short litre figure for tight spaces like a calendar cell.
@@ -70,13 +72,13 @@ export const qtyShort = (q: number) => {
 export const utcToDate = (isoUtc: string) => new Date(`${isoUtc.replace(' ', 'T')}Z`);
 
 export function timeAgo(isoUtc: string) {
-  const t = utcToDate(isoUtc).getTime();
-  const m = Math.round((Date.now() - t) / 60000);
-  if (m < 1) return 'abhi';
-  if (m < 60) return `${m} min pehle`;
+  const at = utcToDate(isoUtc).getTime();
+  const m = Math.round((Date.now() - at) / 60000);
+  if (m < 1) return t('just now');
+  if (m < 60) return t('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} ghante pehle`;
-  return new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  if (h < 24) return t('{n} hours ago', { n: h });
+  return new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
 // localStorage can throw in private mode; it only holds per-phone conveniences.

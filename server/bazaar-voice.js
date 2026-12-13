@@ -11,6 +11,7 @@ import { saveOnce } from './save-once.js';
 import { parseTrade } from './trade.js';
 import { parseDairyWide } from './briefing.js';
 import { parseAppCommand } from './app-voice.js';
+import { parseVendor } from './vendors.js';
 import { changeBy, heard, isBareUndo, milkDetails, namedIn, numberAt, parseBazaar, someone } from './voice-router.js';
 
 const LOCALITIES = JSON.parse(readFileSync(new URL('./localities.json', import.meta.url), 'utf8'));
@@ -87,9 +88,12 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       id: p.id, name, locality: store.place({ businessId: p.businessId })?.locality || locality, distance: about(p.km),
       litres: litres(p.leftMl), milk: milkOf(p), price: p.pricePaise ? rupees(p.pricePaise) : null, until: when(p.expiresAt),
       fat: p.fat ? `${p.fat} fat, ${p.direction === 'sell' ? 'seller' : 'buyer'} ne bataya` : null,
+      meet: p.meet ? `milna ${p.meet} par` : null,
     };
   };
-  const aloud = (m) => [m.name, m.distance, `${m.litres} ${m.milk}`, m.price, m.fat].filter(Boolean).join(', ');
+  const aloud = (m) => [m.name, m.distance, `${m.litres} ${m.milk}`, m.price, m.fat, m.meet].filter(Boolean).join(', ');
+  // Comparing: the rate first, so the person hears the prices side by side.
+  const byPrice = (m) => [m.price || 'rate nahi bataya', m.name, m.distance, `${m.litres} ${m.milk}`, m.meet].filter(Boolean).join(', ');
 
   const blank = (cmd) => ({ command: cmd, readback: '', questions: [], ready: false, readOnly: false, warnings: [], conflicts: [], details: [] });
   const tell = (cmd, readback) => ({ ...blank(cmd), readback, readOnly: true });
@@ -132,7 +136,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       if (!store.place(member)) return askPlace(cmd);
       if (!mayTrade(member)) return tell(cmd, 'Post daalne ke liye Bazaar ka plan chahiye.');
       if (cmd.refused) return tell(cmd, 'Ijazat ke bina post nahi daal sakte. Aap Bazaar mein doodh dhoondh sakte hain.');
-      if (!store.consented(member)) return ask(cmd, 'consent', 'Aapka number Bazaar ke members ko call ke liye milega. Theek hai?', YES_NO);
+      if (!store.consented(member)) return ask(cmd, 'consent', 'Bazaar sirf vendors ko milwata hai. Doodh, paisa aur delivery aap aapas mein tay karenge, hum na kharidte hain na bechte. Aapka number Bazaar ke members ko call ke liye milega. Theek hai?', YES_NO);
       if (!cmd.direction) return ask(cmd, 'direction', 'Doodh bechna hai ya kharidna hai?', [{ value: 'sell', label: 'Bechna hai' }, { value: 'buy', label: 'Kharidna hai' }]);
       if (!cmd.ml) return ask(cmd, 'ml', 'Kitne litre?', [], 'number');
       if (cmd.ml < 500 || cmd.ml > 2_000_000) return ask(cmd, 'ml', 'Doodh aadha litre se 2,000 litre tak ho sakta hai. Kitne litre?', [], 'number');
@@ -146,8 +150,9 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       if (cmd.fat) details.push(['Fat', `${cmd.fat} (aapne bataya)`]);
       if (cmd.pricePaise) details.push(['Rate', rupees(cmd.pricePaise)]);
       details.push(['Kab tak', when(cmd.expiresAt)]);
+      if (cmd.meet) details.push(['Milna', cmd.meet]);
       return {
-        ...save(cmd, `Bazaar mein: ${litres(cmd.ml)} ${milkOf(cmd)} ${kaam} hai, ${when(cmd.expiresAt)} tak${cmd.pricePaise ? `, ${rupees(cmd.pricePaise)}` : ''}.`, details),
+        ...save(cmd, `Bazaar mein: ${litres(cmd.ml)} ${milkOf(cmd)} ${kaam} hai, ${when(cmd.expiresAt)} tak${cmd.pricePaise ? `, ${rupees(cmd.pricePaise)}` : ''}${cmd.meet ? `, milna ${cmd.meet} par` : ''}.`, details),
         warnings: twin ? [`Aapki aisi ek post pehle se hai: ${describe(twin)}.`] : [],
       };
     },
@@ -186,7 +191,10 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       const focus = cards.find((m) => m.id === cmd.focus);
       return {
         ...ask(cmd, 'match', focus ? `${focus.name} ko phone lagaun?` : 'Kisko phone lagaun?', options),
-        matches: cards, readback: focus ? `${aloud(focus)}.` : `${cards.map((m, i) => `${ORDINAL[i]}: ${aloud(m)}`).join('. ')}.`,
+        matches: cards,
+        readback: focus ? `${(cmd.sort ? byPrice : aloud)(focus)}.`
+          : cmd.sort ? `${cmd.sort === 'price' ? 'Sabse sasta' : 'Sabse zyada rate'}: ${cards.map((m, i) => `${i ? `${ORDINAL[i]}: ` : ''}${byPrice(m)}`).join('. ')}.`
+            : `${cards.map((m, i) => `${ORDINAL[i]}: ${aloud(m)}`).join('. ')}.`,
       };
     },
 
@@ -230,7 +238,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     bazaar_edit(cmd, member) {
       const { post, reply } = pick(cmd, ownPosts(member, (p) => p.status !== 'expired' && (!cmd.milk || p.milk === cmd.milk)), 'Bazaar mein aapki koi post khuli nahi hai.');
       if (reply) return reply;
-      if (!cmd.ml && !cmd.pricePaise && !cmd.expiresAt) return ask(cmd, 'change', 'Kya badalna hai? Litre, rate ya samay boliye.', [], 'text');
+      if (!cmd.ml && !cmd.pricePaise && !cmd.expiresAt && !cmd.meet) return ask(cmd, 'change', 'Kya badalna hai? Litre, rate, samay ya milne ki jagah boliye.', [], 'text');
       if (cmd.by && !(cmd.pricePaise && !post.pricePaise)) { // "5 litre badha do": work out the new total
         if (cmd.ml) cmd.ml = post.quantityMl + cmd.by * cmd.ml;
         if (cmd.pricePaise) cmd.pricePaise = post.pricePaise + cmd.by * cmd.pricePaise;
@@ -243,8 +251,9 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
             : cmd.expiresAt && (cmd.expiresAt <= now() || cmd.expiresAt > now() + 48 * 3600_000) ? 'Samay agle 48 ghante ke andar ka hona chahiye.' : null;
       if (wrong) return ask({ ...cmd, ml: null, pricePaise: null, expiresAt: null }, 'change', `${wrong} Kya karna hai?`, [], 'text');
       const rate = (p) => (p.pricePaise ? `, ${rupees(p.pricePaise)}` : '');
-      const next = { ...post, quantityMl: cmd.ml ?? post.quantityMl, pricePaise: cmd.pricePaise ?? post.pricePaise, expiresAt: cmd.expiresAt ?? post.expiresAt };
-      return save(cmd, `Bazaar mein: ab ${describe(next)}${rate(next)}.`, [['Pehle', describe(post) + rate(post)]]);
+      const next = { ...post, quantityMl: cmd.ml ?? post.quantityMl, pricePaise: cmd.pricePaise ?? post.pricePaise, expiresAt: cmd.expiresAt ?? post.expiresAt, meet: cmd.meet ?? post.meet };
+      const at = (p) => (p.meet ? `, milna ${p.meet} par` : '');
+      return save(cmd, `Bazaar mein: ab ${describe(next)}${rate(next)}${at(next)}.`, [['Pehle', describe(post) + rate(post) + at(post)]]);
     },
 
     bazaar_unblock(cmd, member) {
@@ -360,7 +369,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       const at = details.expiresAt ?? (lone(text) === null ? null : milkDetails(`${text} baje`, now()).expiresAt);
       return at && { ...cmd, expiresAt: at };
     },
-    change: (cmd, { text, details: { ml, pricePaise, expiresAt } }) => (ml || pricePaise || expiresAt ? { ...cmd, ml, pricePaise, expiresAt, by: changeBy(text) } : null),
+    change: (cmd, { text, details: { ml, pricePaise, expiresAt, meet } }) => (ml || pricePaise || expiresAt || meet ? { ...cmd, ml, pricePaise, expiresAt, meet, by: changeBy(text) } : null),
     wider(cmd, a) {
       const agreed = yesOrNo(a);
       return agreed === null ? null : agreed ? { ...cmd, km: 10, page: 'next' } : { ...cmd, intent: 'bazaar_info', say: 'Theek hai.' };
@@ -410,7 +419,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       return { message: { pause: 'Post rok di.', resume: 'Post phir se chalu hai.', close: 'Post band kar di.' }[cmd.kind] };
     },
     bazaar_edit(cmd, member) {
-      store.edit(member, { postId: cmd.postId, version: cmd.version, quantityMl: cmd.ml, pricePaise: cmd.pricePaise, expiresAt: cmd.expiresAt });
+      store.edit(member, { postId: cmd.postId, version: cmd.version, quantityMl: cmd.ml, pricePaise: cmd.pricePaise, expiresAt: cmd.expiresAt, meet: cmd.meet });
       return { message: 'Post badal di.' };
     },
     bazaar_block(cmd, member) { store.block(member, store.posterOf(cmd.postId)); return { message: 'Block kar diya.' }; },
@@ -461,7 +470,10 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     return command && { ...command, operationId: randomUUID() };
   }
   // Hands the sentence to the khata's own voice routes, as if it had gone there first.
-  const toKhata = (req, text, next, book) => { req.url = '/api/parse'; req.body = { text, ...(book && { book }) }; next('router'); };
+  const toKhata = (req, text, next, book) => {
+    const alts = Array.isArray(req.body?.alts) ? req.body.alts : undefined; // the recogniser's other guesses go along
+    req.url = '/api/parse'; req.body = { text, ...(book && { book }), ...(alts && { alts }) }; next('router');
+  };
   const open = (req, res, next) => {
     if (!String(req.body?.command?.intent).startsWith('bazaar_')) return next('router');
     req.draft = draftProofs.open(req.body.command, req.sessionToken);
@@ -474,7 +486,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     const { member } = req;
     // A business purchase or sale is the dairy's own record, not the Bazaar's.
     if (text && (parseTrade(text, { customers: grahaks(member), today: todayIST() }) || parseDairyWide(text, { today: todayIST() })
-      || parseAppCommand(text, { customers: grahaks(member), today: todayIST(), privateMode: true }))) return toKhata(req, text, next);
+      || parseAppCommand(text, { customers: grahaks(member), today: todayIST(), privateMode: true })
+      || parseVendor(text, { customers: grahaks(member), vendors: resolveDairy(member.businessId).prepare('SELECT id, name FROM vendors WHERE active=1').all(), today: todayIST() }))) return toKhata(req, text, next);
     let command = understand(req, text);
     if (command && isException(text)) command = null; // "gaay ka doodh chhod kar": never gaay ka
     // "Agar doodh aaye to batana": the "agar" is the alert itself.

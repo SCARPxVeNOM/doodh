@@ -1,6 +1,7 @@
 import { Mic, Square } from 'lucide-react';
 import { useEffect } from 'react';
 import { canListen, speak, useVoice } from '../lib/speech';
+import { speechLang, t } from '../lib/i18n';
 
 // Digits said one by one, in Hindi or English, in either script: "nau aath saat…" → 987…
 const DIGIT: Record<string, string> = {
@@ -19,7 +20,7 @@ export function spokenDigits(text: string): string {
 // A mic beside a form field: says the question, listens once, and fills the field. Uses the phone's
 // own speech recognition, since nobody is signed in yet.
 export function MicFill({ ask, onHeard, digits = false, label }: { ask: string; onHeard: (v: string) => void; digits?: boolean; label: string }) {
-  const voice = useVoice('hi-IN');
+  const voice = useVoice(speechLang());
   const listening = voice.state === 'listening' || voice.state === 'starting';
   useEffect(() => { if (voice.state === 'thinking') voice.setState('idle'); }, [voice.state]);
   if (!canListen) return null;
@@ -28,7 +29,7 @@ export function MicFill({ ask, onHeard, digits = false, label }: { ask: string; 
     speak(ask, () => voice.listen((text) => onHeard(digits ? spokenDigits(text) : text.replace(/[।.]+$/, '').trim())));
   };
   return (
-    <button type="button" className="mic-fill" aria-label={listening ? 'Sunna band kariye' : label} onClick={start} data-on={listening || undefined}>
+    <button type="button" className="mic-fill" aria-label={listening ? t('Stop listening') : label} onClick={start} data-on={listening || undefined}>
       {listening ? <Square fill="currentColor" /> : <Mic />}
     </button>
   );

@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createBusinessDbResolver } from './business-db.js';
 import { createFamilyVoice } from './family-voice.js';
@@ -28,9 +28,14 @@ import { saveOnce } from './save-once.js';
 import { createPush, sweep } from './push.js';
 import { createVoice, isEcho, isWav, wavSeconds } from './voice.js';
 import { parseAppCommand } from './app-voice.js';
+import { parseVendor, vendorAnswer, vendorBalances, vendorReport } from './vendors.js';
+import { createAgents } from './agents.js';
+import { createConductor } from './conductor.js';
+import { createLanguageLayer, createTranslator, LANGUAGES } from './i18n.js';
 import { briefing, closeMonth, closeMonthDraft, helpReadback, HELP_LINES, parseDairyWide } from './briefing.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOCALITY_NAMES = JSON.parse(readFileSync(new URL('./localities.json', import.meta.url), 'utf8')).map((l) => l.name);
 const PORT = Number(process.env.PORT || 3000);
 
 // A task is done when it was saved or answered. "Voice only" means every input in it
@@ -52,10 +57,20 @@ export function taskSummary(rows) {
   };
 }
 
-export function createApp(db, { rephrase = createRephraser(), voice = createVoice(), demoTools = false, privateMember = null, draftProofs } = {}) {
+const customersLiteOf = (db) => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
+
+export function createApp(db, { rephrase = createRephraser(), voice = createVoice(), demoTools = false, privateMember = null, draftProofs, extraNames = null,
+  agents = privateMember ? null : createAgents(), translator = privateMember ? null : createTranslator({ agents }), metaAgents = null } = {}) {
   const app = express();
   app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
+  // The open app: the language layer and the agents sit in front of its own routes. (A private dairy's
+  // sit in front of the whole private server instead: createPrivateApp.)
+  if (!privateMember) {
+    app.use(createLanguageLayer({ translator }));
+    app.use(createConductor({ agents, root: () => app,
+      lookup: () => ({ customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() }) }));
+  }
   // The background photo is AVIF, which this version of express.static does not know the type of.
   app.use(express.static(path.join(__dirname, '..', 'dist'), {
     setHeaders: (res, file) => { if (file.endsWith('.avif')) res.setHeader('Content-Type', 'image/avif'); },
@@ -63,6 +78,7 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
 
   const actor = (req) => String(req.member?.name || req.get('x-operator') || 'Family').slice(0, 40);
   const customersLite = () => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
+  const vendorsLite = () => db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all();
   const today = () => todayIST();
   // Where receipt links point. PUBLIC_URL wins, so a phone outside the house can open them.
   const origin = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
@@ -90,6 +106,9 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     ai: { enabled: Boolean(rephrase), provider: rephrase?.provider ?? null, model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
     // Sarvam speech in and out. Off: the phone's own browser speech, as before.
     voice: { cloud: Boolean(voice), ...(voice ? voice.model : {}) },
+    // The Sarvam agents (conversation, follow-ups) and the languages the app can switch to.
+    agents: { enabled: Boolean(agents ?? metaAgents), model: (agents ?? metaAgents)?.model ?? null },
+    languages: Object.keys(LANGUAGES),
   }));
 
   /* ---- Speech in and out ---- */
@@ -101,7 +120,9 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     const secs = wavSeconds(req.body);
     if (secs < 0.25 || secs > 29) return res.status(400).json({ error: secs < 0.25 ? 'Kuch sunai nahi diya.' : 'Itni lambi baat ek saath nahi. Chhota karke boliye.' });
     const lang = String(req.get('x-speech-lang') || 'hi-IN').slice(0, 8);
-    const out = await voice.transcribe(req.body, { lang, names: customersLite().map((c) => c.name) });
+    // Hints for the recogniser: this dairy's customers and vendors, then the Bazaar's shops and places.
+    const names = [...customersLite().map((c) => c.name), ...vendorsLite().map((v) => v.name), ...(extraNames?.() || [])];
+    const out = await voice.transcribe(req.body, { lang, names });
     if (out.status !== 'ok') return res.status(503).json({ error: out.status === 'limit' ? 'Aaj ki awaaz ki seema poori ho gayi.' : 'Awaaz pehchanne ki service se jud nahi paaye.', fallback: true });
     // Recorded while the app was talking: if it is only the app's own words, say so and act on nothing.
     let saying = '';
@@ -114,7 +135,7 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
   app.post('/api/tts', wrap(async (req, res) => {
     const text = String(req.body?.text || '').trim().slice(0, 1200);
     if (!voice || !text) return res.status(204).end();
-    const audio = await voice.speak(text);
+    const audio = await voice.speak(text, { lang: req.lang || 'hinglish' });
     if (!audio) return res.status(204).end();
     res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' }).send(audio);
   }));
@@ -128,6 +149,9 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     const customers = customersLite();
     const bazaarNeedsLogin = () => res.json({ command: { text, intent: 'bazaar_info', missing: [], customer: null }, readback: 'Bazaar ke liye login kijiye.',
         questions: [], ready: false, readOnly: true, warnings: [], conflicts: [] });
+    // The vendor book: a new vendor, money to or from one, balances.
+    const vendor = parseVendor(text, { customers, vendors: vendorsLite(), today: today() });
+    if (vendor) { vendor.operationId = randomUUID(); return res.json(withReadOnlyData(preview(db, vendor, customers, today(), { actor: actor(req) }), req)); }
     // A business purchase or sale ("Gupta Dairy se 200 litre kharida, 48 rupaye"): its own book, before the Bazaar.
     const trade = parseTrade(text, { customers, today: today(), force: req.body.book === 'trade' });
     if (trade) {
@@ -145,6 +169,13 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     }
     if (!privateMember && parseBazaar(text, { customers, now: Date.now() })) return bazaarNeedsLogin();
     let cmd = parseCommand(text, { customers, today: today() });
+    // The phone's own recogniser also sends its other guesses ("Ramesh" / "Rameshwar"): the first one the
+    // rules understand is used, before asking the AI. The read-back shows which words were taken.
+    const alts = Array.isArray(req.body.alts) ? req.body.alts.map((a) => String(a).trim().slice(0, 500)).filter((a) => a && a !== text).slice(0, 3) : [];
+    for (const alt of cmd.intent === 'unknown' ? alts : []) {
+      const other = parseCommand(alt, { customers, today: today() });
+      if (other.intent !== 'unknown') { cmd = other; break; }
+    }
     // Not understood, no clear customer, or a word the rules skip ("agar", "lekin"): ask the AI, if a key
     // is set, to restate it. Its reading is used when it leaves fewer questions, or when ours is doubtful.
     // The person's own words stay as the source.
@@ -177,6 +208,11 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     if (!command || typeof command !== 'object' || typeof field !== 'string') return res.status(400).json({ error: 'Pehle instruction boliye.' });
     const customers = customersLite();
     const opts = { actor: actor(req) };
+    if (command.intent === 'add_vendor' || command.intent === 'vendor_payment') {
+      const next = command.missing?.includes(field) ? vendorAnswer(command, field, value, spoken) : command;
+      const shown = withReadOnlyData(preview(db, next || command, customers, today(), opts), req);
+      return res.json(next ? shown : { ...shown, unresolved: String(spoken ?? value ?? '') });
+    }
     if (command.intent === 'add_trade') {
       const next = command.missing?.includes(field) ? tradeAnswer(command, field, value, spoken, today()) : command;
       const shown = withReadOnlyData(preview(db, next || command, customers, today(), opts), req);
@@ -269,6 +305,11 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
     }
     // "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai": worked out here, no AI.
     // "Is mahine vyapar ka hisaab": business sales and purchases, apart from the households.
+    if (cmd.intent === 'query_vendor' || cmd.intent === 'query_vendors') {
+      const r = vendorReport(db, cmd);
+      p.found = r.rows;
+      p.readback = r.readback;
+    }
     if (cmd.intent === 'query_trades') {
       p.trades = tradeReport(db, { from: cmd.from, to: cmd.to, direction: cmd.direction });
       p.found = reportRows(p.trades);
@@ -289,6 +330,9 @@ export function createApp(db, { rephrase = createRephraser(), voice = createVoic
   }
 
   /* ---- Customers ---- */
+
+  // Vendors and what is owed either way, for the Hisaab page.
+  app.get('/api/vendors', wrap((_req, res) => res.json(vendorBalances(db))));
 
   app.get('/api/customers', wrap((_req, res) => {
     const ids = db.prepare('SELECT id FROM customers WHERE active=1 ORDER BY name').all();
@@ -583,13 +627,21 @@ function transliterateName(field, spoken, resolve) {
 
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
-export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, push = null, secureCookies = true, rephrase, now }) {
+export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, push = null, secureCookies = true, rephrase, now,
+  agents = createAgents(), translator = createTranslator({ agents }) }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit:'100kb'}));
   app.get('/api/health', (_req,res) => res.json({ok:true}));
   if (receiptShares) app.get('/api/r/:token', receiptShares.serve);
+  app.use(createLanguageLayer({ translator })); // sign-in messages too
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
+  // The agents hear a sentence before the Bazaar and the khata do, with this dairy's own names.
+  app.use(createConductor({ agents, root: () => app, lookup: (req) => {
+    if (!req.member) return null;
+    const db = resolveDairy(req.member.businessId);
+    return { customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() };
+  } }));
   const applications = new WeakMap();
   // One helper for each dairy: its own daily limit, shared by its khata and its Bazaar.
   const helpers = new WeakMap();
@@ -599,6 +651,11 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     return helpers.get(db);
   };
   const draftProofs = createDraftProofs();
+  // Shops with open posts and the localities, as hints for the speech recogniser.
+  const bazaarNames = () => [
+    ...(bazaar ? bazaar.db.prepare('SELECT DISTINCT business_id AS b FROM posts WHERE expires_at > ?').all(Date.now()).map((r) => identityStore.business(r.b)?.name).filter(Boolean).slice(0, 15) : []),
+    ...LOCALITY_NAMES,
+  ];
   if (bazaar) {
     const voice = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push });
     app.locals.nextAlert = voice.nextAlert; // the background sweep asks the same question the open app does
@@ -612,7 +669,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     if (!dairy) {
       dairy = express();
       if (receiptShares) dairy.use(receiptShares.router({db,member:req.member}));
-      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase:aiFor(db)}));
+      dairy.use(createApp(db, {privateMember:req.member, draftProofs, rephrase:aiFor(db), extraNames:bazaarNames, metaAgents:agents}));
       applications.set(db, dairy);
     }
     dairy(req,res,next);

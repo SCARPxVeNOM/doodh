@@ -28,7 +28,7 @@ const SAY = {
   log: 'Family log khol rahe hain.', customers: 'Grahakon ki list khol rahe hain.',
 };
 const LANGS = [
-  ['hi-IN', /\b(?:hindi)\b/], ['en-IN', /\b(?:english|englis|inglis|inglish|hinglis|hinglish)\b/], ['mr-IN', /\bmarati\b/], ['bn-IN', /\bbangl?a\b|\bbengali\b/],
+  ['hinglish', /\b(?:hinglis|hinglish)\b/], ['hi-IN', /\b(?:hindi)\b/], ['en-IN', /\b(?:english|englis|inglis|inglish)\b/], ['od-IN', /\b(?:odia|oriya)\b/], ['mr-IN', /\bmarati\b/], ['bn-IN', /\bbangl?a\b|\bbengali\b/],
   ['ta-IN', /\btamil\b/], ['te-IN', /\btelugu\b/], ['gu-IN', /\bgujarati\b/], ['kn-IN', /\bkannada\b/], ['ml-IN', /\bmalayalam\b/], ['pa-IN', /\bpanjabi|punjabi\b/],
 ];
 

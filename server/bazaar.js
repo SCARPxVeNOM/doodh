@@ -58,6 +58,8 @@ const schema = `
   ) STRICT;
 `;
 
+const cleanMeet = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 60) || null;
+
 export class BazaarError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -73,6 +75,8 @@ export function kmBetween(a, b) {
 // member ({ businessId, accountId }) must come from the session, never from a request body.
 export function createBazaarStore(db, { now = Date.now } = {}) {
   db.exec(schema);
+  // Where the two vendors meet to hand over the milk ("Mandi chowk"), said by the poster. Added after the first release.
+  if (!db.prepare('PRAGMA table_info(posts)').all().some((c) => c.name === 'meet')) db.exec('ALTER TABLE posts ADD COLUMN meet TEXT');
   const q = (sql) => db.prepare(sql);
   const eventsOf = q('SELECT * FROM post_events WHERE post_id = ? ORDER BY version');
   const suspended = (id) => Boolean(q('SELECT 1 FROM suspensions WHERE business_id = ?').get(id));
@@ -93,7 +97,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
     const status = held === 'closed' ? 'closed' : left <= 0 ? 'done' : row.expires_at <= now() ? 'expired' : held;
     return {
       id: row.id, businessId: row.business_id, accountId: row.account_id, direction: row.direction, milk: row.milk, slot: row.slot,
-      fat: row.fat, quantityMl: row.quantity_ml, leftMl: left, pricePaise: row.price_paise, expiresAt: row.expires_at, version, status,
+      fat: row.fat, quantityMl: row.quantity_ml, leftMl: left, pricePaise: row.price_paise, expiresAt: row.expires_at, version, status, meet: row.meet ?? null,
     };
   }
   function own(member, postId) {
@@ -139,7 +143,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
     },
     suspended: (member) => suspended(member.businessId),
 
-    create(member, { direction, milk = null, slot = null, fat = null, quantityMl, pricePaise = null, expiresAt }) {
+    create(member, { direction, milk = null, slot = null, fat = null, quantityMl, pricePaise = null, expiresAt, meet = null }) {
       if (!this.place(member) || !this.consented(member)) fail('NOT_JOINED', 'Pehle jagah aur number ki ijazat dijiye.');
       if (suspended(member.businessId)) fail('SUSPENDED', 'Aapka Bazaar abhi band hai.');
       checkQuantity(quantityMl);
@@ -148,6 +152,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       const id = randomUUID();
       q(`INSERT INTO posts(id,business_id,account_id,direction,milk,slot,fat,quantity_ml,price_paise,expires_at,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, member.businessId, member.accountId, direction, milk, slot, fat, quantityMl, pricePaise, expiresAt, now());
+      if (meet) q('UPDATE posts SET meet = ? WHERE id = ?').run(cleanMeet(meet), id);
       return own(member, id);
     },
     own,
@@ -186,7 +191,7 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       if (!from.includes(post.status)) fail('CLOSED', post.status === 'expired' ? 'Is post ka samay nikal gaya. Nayi post daaliye.' : 'Yeh post pehle hi badal chuki hai.');
       return record(member, post, kind);
     },
-    edit(member, { postId, version, quantityMl, pricePaise, expiresAt }) {
+    edit(member, { postId, version, quantityMl, pricePaise, expiresAt, meet }) {
       const post = current(member, postId, version);
       if (!['open', 'paused'].includes(post.status)) fail('CLOSED', 'Is post ka samay nikal gaya. Nayi post daaliye.');
       const was = { quantityMl: post.quantityMl, pricePaise: post.pricePaise, expiresAt: post.expiresAt };
@@ -196,11 +201,13 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
       checkWindow(to.expiresAt);
       if (to.quantityMl < post.quantityMl - post.leftMl) fail('BELOW_COLLECTED', 'Itna doodh to pehle hi ja chuka hai.');
       q('UPDATE posts SET quantity_ml = ?, price_paise = ?, expires_at = ? WHERE id = ?').run(to.quantityMl, to.pricePaise, to.expiresAt, postId);
+      if (meet) { was.meet = post.meet; to.meet = cleanMeet(meet); q('UPDATE posts SET meet = ? WHERE id = ?').run(to.meet, postId); }
       return record(member, post, 'edit', { detail: { was, to } });
     },
 
     // Nearest first. The server keeps coordinates to itself; callers round km before showing it.
-    find(member, { direction, milk = null, km = 5 }) {
+    // sort: 'price' cheapest first (for buyers comparing sellers), 'price_high' highest first (sellers comparing buyers).
+    find(member, { direction, milk = null, km = 5, sort = null }) {
       const here = this.place(member);
       if (!here || suspended(member.businessId)) return [];
       return q(`SELECT p.*, l.lat, l.lng FROM posts p JOIN places l ON l.business_id = p.business_id
@@ -212,7 +219,15 @@ export function createBazaarStore(db, { now = Date.now } = {}) {
         .all(now(), direction, member.businessId, milk, milk, member.businessId, member.businessId)
         .map((row) => ({ ...view(row), km: kmBetween(here, row) }))
         .filter((p) => p.status === 'open' && p.km <= km)
-        .sort((a, b) => a.km - b.km || a.expiresAt - b.expiresAt);
+        .sort((a, b) => {
+          if (sort === 'price' || sort === 'price_high') {
+            // A post with no rate goes after those that said one.
+            const pa = a.pricePaise ?? (sort === 'price' ? Infinity : -Infinity);
+            const pb = b.pricePaise ?? (sort === 'price' ? Infinity : -Infinity);
+            if (pa !== pb) return sort === 'price' ? pa - pb : pb - pa;
+          }
+          return a.km - b.km || a.expiresAt - b.expiresAt;
+        });
     },
     alerts: (member) => q('SELECT wants, milk FROM alerts WHERE business_id = ? ORDER BY at').all(member.businessId).map((r) => ({ ...r })),
     setAlert(member, { wants, milk = null }) {

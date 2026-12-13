@@ -1,6 +1,7 @@
 import { api, NoAnswer } from './api';
 import { storage } from './format';
 import type { CommitResult, Command } from './types';
+import { t } from './i18n';
 
 // Saves the family confirmed while the phone had no network. Each keeps the ID it was given when first
 // heard, so sending it again (even if an earlier try did arrive) is counted once by the server.
@@ -32,8 +33,8 @@ export async function flush(report: (text: string, ok: boolean) => void): Promis
         out = { ok: false, error: (e as Error).message };
       }
       write(read().slice(1));
-      if (out.ok) { sent++; report(`Line wali entry save ho gayi: ${first.said}`, true); }
-      else report(`Yeh entry save nahi hui, dobara boliye: ${first.said}. ${out.error || 'Hisaab badal gaya tha.'}`, false);
+      if (out.ok) { sent++; report(t('Waiting entry saved: {what}', { what: first.said }), true); }
+      else report(`${t('This entry was not saved, please say it again: {what}.', { what: first.said })} ${out.error || t('The accounts had changed.')}`, false);
     }
   } finally { flushing = false; }
   return sent;

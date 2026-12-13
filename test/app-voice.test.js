@@ -112,3 +112,11 @@ test('private mode: the mock SMS code comes back to the app, signs in, and page 
   const out = await call('/parse', { text: 'logout karo' });
   assert.equal(out.command.action, 'logout');
 });
+
+test('the recogniser\'s other guesses are tried before giving up', async () => {
+  const p = await post('/api/parse', { text: 'ramesh kook kal dud mat den', alts: ['Ramesh ko kal doodh mat dena'] });
+  assert.equal(p.command.intent, 'skip');
+  assert.equal(p.command.customer.name, 'Ramesh Kumar');
+  const same = await post('/api/parse', { text: 'Ramesh ko kal doodh mat dena', alts: ['रमेश को कल'] });
+  assert.equal(same.command.intent, 'skip'); // the first guess, understood, wins
+});

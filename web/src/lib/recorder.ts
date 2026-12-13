@@ -25,7 +25,8 @@ const OUT_RATE = 16000;
 const WARM_FRAMES = 15; // 300 ms
 const FLOOR_CAP = 0.03;
 
-export interface Take { wav: Blob; seconds: number; voicedMs: number }
+/** quiet: the voice reached the phone faintly (far from the mic); clipped: so loud it distorted. Both still sent. */
+export interface Take { wav: Blob; seconds: number; voicedMs: number; quiet: boolean; clipped: boolean }
 export interface RecordOptions {
   /** 0..1, about 50 times a second, for the level meter. */
   onLevel?: (level: number) => void;
@@ -215,11 +216,17 @@ async function prepare(frames: Float32Array[], rate: number, floor: number, voic
   });
   for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
   const voicedRms = n ? Math.sqrt(sum / n) : TARGET_RMS;
+  let hot = 0;
+  for (let i = 0; i < pcm.length; i++) if (Math.abs(pcm[i]) > 0.98) hot++;
+  // Far from the mic shows less as low level (the phone's gain makes up for it) than as a voice barely above
+  // the room's noise: under about 12 dB, the recogniser struggles.
+  const quiet = voicedRms < 0.012 || voicedRms < Math.max(floor, 1e-4) * 4;
+  const clipped = hot > pcm.length * 0.002;
   const gain = Math.min(TARGET_RMS / Math.max(voicedRms, 1e-4), MAX_GAIN, 0.97 / Math.max(peak, 1e-4));
   for (let i = 0; i < pcm.length; i++) pcm[i] *= gain;
 
   const out = await resample(pcm, rate, OUT_RATE);
-  return { wav: toWav(out, OUT_RATE), seconds: out.length / OUT_RATE, voicedMs };
+  return { wav: toWav(out, OUT_RATE), seconds: out.length / OUT_RATE, voicedMs, quiet, clipped };
 }
 
 async function resample(pcm: Float32Array, from: number, to: number): Promise<Float32Array> {

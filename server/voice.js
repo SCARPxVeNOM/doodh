@@ -74,6 +74,8 @@ export function wavSeconds(buf) {
   return rate ? (buf.length - 44) / (rate * channels * (bits / 8)) : 0;
 }
 
+const SPEECH = { mr: 'mr-IN', bn: 'bn-IN', gu: 'gu-IN', pa: 'pa-IN', ta: 'ta-IN', te: 'te-IN', kn: 'kn-IN', ml: 'ml-IN', od: 'od-IN' };
+
 export function createVoice({
   apiKey = process.env.SARVAM_API_KEY,
   fetch = globalThis.fetch,
@@ -138,24 +140,29 @@ export function createVoice({
     },
 
     // Returns mp3 bytes, or null (the phone then speaks with its own voice).
-    async speak(text) {
+    // lang: the app's language (i18n.js). Hinglish, and any line still in Hinglish, is turned into
+    // Devanagari and spoken as Hindi; English as Indian English; the others in their own language.
+    async speak(text, { lang = 'hinglish' } = {}) {
       const line = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
       if (!line) return null;
-      if (spoken.has(line)) return spoken.get(line);
+      const native = /[\u0900-\u0D7F]/.test(line) ? SPEECH[lang] : null; // Marathi, Bengali ... Malayalam scripts
+      const code = lang === 'en' ? 'en-IN' : native || 'hi-IN';
+      const key = `${code}\n${line}`;
+      if (spoken.has(key)) return spoken.get(key);
       if (!allow()) return null;
       try {
-        // Latin letters to Devanagari; a line already in Devanagari is left as it is.
-        const hindi = /[a-z]/i.test(line)
+        // Latin letters to Devanagari for a Hindi voice; a line already in an Indian script is left as it is.
+        const words = code === 'hi-IN' && /[a-z]/i.test(line)
           ? (await call('/transliterate', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ input: line, source_language_code: 'en-IN', target_language_code: 'hi-IN' }) })).transliterated_text || line
           : line;
         const data = await call('/text-to-speech', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text: hindi, language_code: 'hi-IN', model: TTS_MODEL, speaker, pace, speech_sample_rate: 24000, output_audio_codec: 'mp3' }) });
+          body: JSON.stringify({ text: words, language_code: code, model: TTS_MODEL, speaker, pace, speech_sample_rate: 24000, output_audio_codec: 'mp3' }) });
         // Long lines can come back in parts; MP3 frames play one after another when joined.
         const audio = Buffer.concat((data.audios || []).map((a) => Buffer.from(a, 'base64')));
         if (!audio.length) return null;
         if (spoken.size >= 400) spoken.delete(spoken.keys().next().value);
-        spoken.set(line, audio);
+        spoken.set(key, audio);
         return audio;
       } catch (e) {
         console.warn(`Sarvam voice unavailable: ${e.status || ''} ${e.name === 'AbortError' ? 'timed out' : e.message}`.trim());

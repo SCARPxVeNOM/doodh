@@ -695,3 +695,30 @@ test('closed app: nobody signed up means nothing is used up, and signing out sto
   assert.match((await bina.post('/alerts', {})).alert.readback, /^Paas mein 20 litre/);
   assert.equal((await bina.post('/push/unsubscribe', { endpoint: 'https://push.example.com/a' })).ok, false); // not this person's phone
 });
+
+test('compare prices by voice, cheapest first; a meeting place is said, shown and changed; the platform only connects', async (t) => {
+  const { asha, bina, owner } = await setup(t, { joined: false });
+  // First use: the consent says the Bazaar only connects vendors.
+  let card = await asha.say('20 litre doodh bechna hai kal subah 8 baje tak, 58 rupaye litre, Mandi chowk par milenge');
+  card = await asha.say('Clement Town');
+  assert.match(card.questions[0].question, /sirf vendors ko milwata hai.*hum na kharidte hain na bechte/);
+  card = await asha.say('haan');
+  assert.match(card.readback, /58 litre, milna Mandi Chowk par\.$|₹58 litre, milna Mandi Chowk par\.$/);
+  await asha.yes();
+  const chetan = owner('chetan', 'Chetan', 'Chetan Dairy', { lat: 30.283, lng: 78 });
+  const dev = owner('dev', 'Dev', 'Dev Dairy', { lat: 30.29, lng: 78 });
+  for (const [who, said] of [[chetan, '15 litre doodh bechna hai kal subah 8 baje tak, 52 rupaye litre'], [dev, '10 litre doodh bechna hai kal subah 8 baje tak']]) {
+    // Each seller joins (place, consent) and posts.
+    await who.say(said); await who.say('Clement Town'); await who.say('haan'); assert.equal((await who.yes()).message, 'Bazaar mein post lag gayi.');
+  }
+  await bina.say('Clement Town'); // a buyer's first Bazaar sentence asks for the place
+  card = await bina.fresh('sabse sasta doodh kaun de raha hai');
+  if (card.questions[0]?.field === 'place') card = await bina.say('Clement Town');
+  assert.match(card.readback, /^Sabse sasta: ₹52 litre, Chetan Dairy.*Doosra: ₹58 litre, Asha Dairy.*milna Mandi Chowk par.*Teesra: rate nahi bataya, Dev Dairy/);
+  // The seller moves the meeting place by voice.
+  card = await asha.fresh('milne ki jagah badlo, ab Ganesh mandir par milenge');
+  assert.match(card.readback, /milna Ganesh Mandir par\.$/);
+  assert.equal((await asha.yes()).message, 'Post badal di.');
+  card = await bina.fresh('sabse sasta doodh kaun de raha hai');
+  assert.match(card.readback, /milna Ganesh Mandir par/);
+});

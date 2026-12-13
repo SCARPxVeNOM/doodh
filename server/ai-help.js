@@ -36,7 +36,7 @@ const isWord = (w) => /^[a-z]{3,}$/.test(w || '') && !isSmall(w);
 
 // Where this person is named, and how well: { at, fit }, or null. A surname alone is enough ("Sharma ji"), unless
 // another first name stands before it: "Suresh Kumar" is not Amit Kumar.
-function namedAt(sk, person) {
+export function namedAt(sk, person) {
   const [first, ...rest] = normalise(person.name).sk;
   const small = (w, i) => isSmall(w) && !(w === first && namedIn(sk.slice(i, i + 3), [person]).customer); // "Diya ko", not "diya"
   const best = (score) => sk.reduce((top, w, at) => {

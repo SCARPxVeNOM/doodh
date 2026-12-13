@@ -86,6 +86,10 @@ Signed-in businesses buy and sell milk from the same mic: "20 litre doodh bechna
 
 **Alerts.** "Paas mein doodh aaye to batana" or "koi kharidar aaye to batana" turns them on and "alert band karo" turns them off; they are off until asked for. While the Bolo screen is open, a new matching post within 5 km is shown and spoken, once per shop. An owner is also told once when a post runs out of time. Between 9 pm and 5 am alerts are shown but not spoken. After "alert chalu", the app offers *Band app mein bhi batayein*: with the phone's permission, the same alerts arrive as notifications when the app is closed (checked once a minute, each told once, silent at night). This needs HTTPS. The server makes its own push key on first start and keeps it in `bazaar.sqlite`; signing out stops notifications on that phone.
 
+**Vendor book.** The businesses a dairy buys from or sells to are kept as vendors, apart from households: "Naya vendor Gupta Dairy, number 98765 43210". A purchase or sale names its vendor (a new name becomes a new vendor), money either way is recorded ("Gupta Dairy ko 5000 diye", "Sharma Tea Stall se 3000 aaye"), and "Gupta Dairy ka kitna dena hai" or "vendors ka hisaab batao" reads out who owes whom. The Hisaab page lists every vendor's balance.
+
+**Comparing and meeting in the Bazaar.** "Sabse sasta doodh kaun de raha hai" reads the nearby offers cheapest first, rate first ("Sabse sasta: ₹52 litre, Chetan Dairy, lagbhag 1 km…"), and "sabse zyada rate kaun dega" does the same for a seller. A post can say where to meet ("…Mandi chowk par milenge"), shown and read with every match; "milne ki jagah badlo, ab Ganesh mandir par milenge" moves it. On first use the app says plainly that the Bazaar only connects vendors: milk, money and delivery are settled between them.
+
 **Business entries.** Month-end purchases and sales with other businesses are kept apart from the households: "Gupta Dairy se 200 litre kharida, 48 rupaye", "Sharma Tea Stall ko 120 litre becha 55 rupaye litre", "vyapar mein likho …". The app reads back the business, litres, rate, the total it worked out and the date, and saves after "haan". "Is mahine vyapar ka hisaab" reads out what was sold and bought. A grahak's bill never changes, and the Bazaar is not touched. This works in the open demo too.
 
 Complaints ("iski report karo") are reviewed by hand:
@@ -111,14 +115,35 @@ Deploy your own copy: `npx vercel deploy --prod` from this folder. `.vercelignor
 With `SARVAM_API_KEY` set, the app listens and speaks through Sarvam AI; without it, the browser's own speech is used as before.
 
 - **Listening.** The phone records the instruction itself and prepares it for the recogniser: echo cancellation, noise suppression and automatic gain from the microphone; a 90 Hz high-pass filter for fan and generator hum; voice activity detection against the room's measured noise floor (the take starts with the first syllable, 400 ms of lead-in kept, and ends after about a second's pause, so "paanch sau… pachaas" stays one number); silence trimmed; loudness of the voiced part brought to about -20 dBFS without clipping; resampled to 16 kHz mono WAV. The server sends it to Saaras v4 (code-mixed Hindi, so "UPI" and "cash" come back in Latin letters) with the dairy's customer names as hints, so "Pooja" is not heard as "puja". The transcript goes through the same rules and read-back as typed text.
-- **Speaking.** Read-backs are transliterated to Devanagari and spoken by Bulbul v3 in a woman's voice (`SARVAM_TTS_SPEAKER`, default `ishita`), cached by text.
+- **Speaking.** Bulbul v3 speaks in a woman's voice (`SARVAM_TTS_SPEAKER`, default `ishita`), cached by text: Hinglish is transliterated to Devanagari and spoken as Hindi, English as Indian English, and the other languages in their own voice.
 - **Answering over the read-back.** The mic opens while the app is still talking. When the person speaks, the read-back gets quiet; it stops once the words are known to be theirs. A take that is only the app's own words heard back through the speaker is dropped.
 - **Cues.** A rising tone when the mic opens, a falling one when it heard you, a chime when saved, a low tone on errors, with a short vibration on phones.
+- **Second chances.** Without the key, the browser's recogniser sends its other guesses too, and the first one the rules understand is used. After a recording that was too faint or so loud it distorted, the app says to move the phone closer or further.
 - **Checked in Chrome** with a fake microphone: a soft speaker, a loud one, a noisy room, a click before speaking and silence. `npm run voice:check` makes one real call each way with your key and writes `voice-check.mp3`.
 
 **The whole app by voice.** Every page has a mic: Bolo is the big one, and every other page keeps a small one at the bottom that carries on listening when a spoken command changes the page. "Grahak page kholo", "Ramesh ka page kholo", "kal ki delivery list dikhao", "Hisaab kholo", "Log kholo", "Bolo par chalo", "wapas jao", "dark mode karo" / "light mode", "English mein sunna hai", "print karo", "likhna hai", "chup", "logout karo", "main Bhai hoon" (open demo), "notification chalu karo", "ginti saaf karo" and "demo data reset karo" (both after "haan"). Every record in the khata, the business book, the Bazaar and the family list already had a spoken form. What still needs a finger: the WhatsApp Send button and the phone's dialler (other apps), the browser's own permission prompts, and the card's Save button when a person would rather tap.
 
 New spoken jobs: **"Aaj ka haal batao"** (today's rounds, money in, dues, and a reminder to close last month early in the month; also a button), **"Kya bol sakte hain?"** (examples, said aloud), and **"Mahina band karo"** (last month's totals read out, every bill finalized after "haan", then straight on to "Sabko receipt bhej dein?"). Sign-up fields have a mic each.
+
+## Sathi and the agents
+
+With `SARVAM_API_KEY` set, a small team of Sarvam agents (`sarvam-105b-conversations`) runs the conversation. **Agents talk, rules decide.**
+
+- **Sathi**, the lead, hears every sentence the rules cannot read alone, or one that leans on what came before. It carries the conversation: "Ramesh ka bill dikhao" then "aur Suresh ka?"; "Pooja ki details batao" then "usko kal doodh mat dena"; while a payment waits for "haan", "nahi, 600 the, cash mein" rewrites it. It chats back to small talk, and asks one short question when it cannot tell what is wanted ("woh kar do na").
+- **Specialists**, one per book: the khata, the business book (vendors, bulk buying and selling), the Bazaar and the app itself. Each rewrites a line into one of its own sentences.
+- **The answer helper** reads a loose reply to a question ("సురేష్ గారు" to "Kis grahak ka?").
+- **The Speaker** says every reply in the family's language (below).
+
+Every line an agent writes is read again by the same rules as a typed sentence, and may use only the names and numbers the family said in this conversation; anything else is refused and the app carries on as it would without the agents. The read-back and "haan" still come before every save. A sentence the rules read on their own goes straight through with no AI call. The agents' code is `server/agents.js` and `server/conductor.js`; `npm run agents:check` runs a few conversations and translations with the real key (never printing it).
+
+## Languages
+
+The app starts in **English**. One switch (sidebar, phone header, sign-in screen, or by voice: "Hinglish mein bolo") changes the screens, the spoken replies and the language the mic listens for: English, Hinglish, Hindi, Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada, Malayalam and Odia.
+
+- The code writes every word on screen in English, wrapped in `t('...')` (`web/src/lib/i18n.ts`). Hinglish is a dictionary (`server/i18n-hinglish.json`); `test/i18n.test.js` fails if a word has no Hinglish.
+- Any other language is translated once by the Speaker agent, kept on disk on the server (`I18N_CACHE_DIR`, default `data/i18n`) and on the phone. Only the app's own words are translated, so the endpoint cannot be used to spend the key.
+- The rules still write their read-backs and questions in Hinglish; the Speaker says them in the chosen language. A translation that changes or loses a number is not used, and the Hinglish line goes instead.
+- Without the key, English and Hinglish work fully; the other languages need it.
 
 ## The core flow (all by voice)
 
@@ -253,6 +278,8 @@ See `.env.example`.
 | `GEMINI_API_KEY` | Turns on the AI backup (below) with Google Gemini. Use a paid key for real customers |
 | `SARVAM_API_KEY` | The same backup with Sarvam AI, used only when no Gemini key is set. Both empty: rules only |
 | `AI_DAILY_LIMIT` | Most AI calls per day for one dairy (default 200) |
+| `AGENT_DAILY_LIMIT` | Most Sarvam agent calls per day (conversation, answers, translation; default 600) |
+| `I18N_CACHE_DIR` | Where translated screens are kept (default `data/i18n`) |
 
 `npm run sarvam:check` makes one test call with the key in `.env` (the key is never printed).
 
