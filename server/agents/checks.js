@@ -27,6 +27,21 @@ function englishNumbers(text) {
 const digitList = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
 export const numbersIn = (text) => new Set([...spokenNumbers(text), ...digitList(text).map(Number), ...englishNumbers(text)]);
 
+// Long text (a page of records, several turns) in pieces the parser reads whole: normalise() reads at
+// most 600 characters, so a customer listed last would otherwise not be seen.
+function pieces(text, size = 450) {
+  const out = [];
+  let cur = '';
+  for (const part of String(text).split(/(?<=[\n,}\]])/)) {
+    if (cur && cur.length + part.length > size) { out.push(cur); cur = ''; }
+    cur += part;
+    while (cur.length > size) { out.push(cur.slice(0, size)); cur = cur.slice(size); }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const mentions = (text, person) => pieces(asHindi(text)).some((piece) => namedAt(normalise(piece).sk, person));
+
 const PLACEHOLDER = /\{\w+\}/g;
 const slots = (s) => (String(s).match(PLACEHOLDER) || []).sort().join();
 
@@ -40,8 +55,7 @@ export const CHECKS = {
   // this dairy's memory holds (context.heard already has those names added, see memory.js).
   'names-said': (out, { heard = '', customers = [], vendors = [] }) => {
     const outSk = normalise(out).sk;
-    const heardSk = normalise(asHindi(heard)).sk;
-    return [...customers, ...vendors].every((p) => !namedAt(outSk, p) || namedAt(heardSk, p));
+    return [...customers, ...vendors].every((p) => !namedAt(outSk, p) || mentions(heard, p));
   },
   // The rules can read the line (context.rulesRead decides; the conductor passes it).
   'rules-read': (out, { rulesRead = () => true }) => rulesRead(out),
@@ -54,6 +68,11 @@ export const CHECKS = {
   'numbers-in-records': (out, { facts = '', question = '' }) => {
     const allowed = new Set([...digitList(facts).map(Number), ...numbersIn(question)]);
     return [...numbersIn(out)].every((n) => allowed.has(n));
+  },
+  // An answer from the records names only customers and vendors that are in the records (or the question).
+  'names-in-records': (out, { facts = '', question = '', customers = [], vendors = [] }) => {
+    const outSk = normalise(out).sk;
+    return [...customers, ...vendors].every((p) => !namedAt(outSk, p) || mentions(facts, p) || mentions(question, p));
   },
 };
 

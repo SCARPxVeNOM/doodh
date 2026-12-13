@@ -211,7 +211,7 @@ test('every agent is a folder with its role, instructions, prompts and checks', 
   const { listAgents, render } = await import('../server/agents/loader.js');
   const { CHECKS } = await import('../server/agents/checks.js');
   const team = listAgents();
-  assert.deepEqual(team.map((a) => a.name).sort(), ['answer', 'app', 'business', 'khata', 'negotiator', 'records', 'sathi', 'speaker']);
+  assert.deepEqual(team.map((a) => a.name).sort(), ['answer', 'app', 'business', 'khata', 'narrator', 'negotiator', 'records', 'sathi', 'speaker']);
   for (const a of team) {
     assert.ok(a.title && a.role && a.when && a.model, a.name);
     assert.ok(a.systemTemplate.length > 100, `${a.name}: system.md`);
@@ -250,6 +250,13 @@ test('Hermes is used only when its API has no tools switched on; otherwise Sarva
   const { createHermes, toolsIn } = await import('../server/agents/llm.js');
   assert.deepEqual(toolsIn({ toolsets: [{ name: 'hermes-api-server', tools: ['terminal', { name: 'read_file' }] }] }), ['terminal', 'read_file']);
   assert.deepEqual(toolsIn({ platform: 'api_server', toolsets: [] }), []);
+  // Hermes v1 lists every toolset with "enabled": only the ones switched on count.
+  const listed = { object: 'list', platform: 'api_server', data: [
+    { name: 'terminal', enabled: false, configured: true, tools: ['process_manage', 'terminal'] },
+    { name: 'file', enabled: false, configured: true, tools: ['read_file', 'write_file'] },
+  ] };
+  assert.deepEqual(toolsIn(listed), []);
+  assert.deepEqual(toolsIn({ ...listed, data: [...listed.data, { name: 'web', enabled: true, tools: ['web_search'] }] }), ['web_search']);
   const hermesWith = (toolsets) => {
     const calls = [];
     const fetch = async (url, init) => {

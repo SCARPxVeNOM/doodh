@@ -60,6 +60,15 @@ export const listed = (forms) => forms.map(([label, , ex]) => `- ${label}: ${ex.
 const LEANS = /\b(?:us|un|is|in)(?:ka|ki|ke|ko|ne|se|e|he|hen)\b|\b(?:uska|unka|iska|usko|unko|isko|wahi|vahi|vohi|wohi|wo hi|same|bi|bhi|him|her|his|them|it|that|again|fir se|phir se|dobara)\b|^(?:aur|or|and)\b/;
 export const leansBack = (text) => LEANS.test(normalise(text).sk.join(' '));
 
+// What the rules take this sentence to be (its intent), or null when they cannot read it alone.
+export function readingOf(text, { customers = [], vendors = [], today, now = Date.now() }) {
+  const hit = parseVendor(text, { customers, vendors, today }) || parseTrade(text, { customers, today }) || parseDairyWide(text, { today })
+    || parseAppCommand(text, { customers, today }) || parseBazaar(text, { customers, now });
+  if (hit) return hit.intent;
+  const cmd = parseCommand(text, { customers, today });
+  return cmd.intent !== 'unknown' && !cmd.unsure ? cmd.intent : null;
+}
+
 // The rules can read this as it stands: no agent needed.
 export function rulesRead(text, { customers = [], vendors = [], today, now = Date.now() }) {
   if (parseVendor(text, { customers, vendors, today }) || parseTrade(text, { customers, today }) || parseDairyWide(text, { today })
@@ -95,6 +104,7 @@ export function createAgents({ apiKey = process.env.SARVAM_API_KEY, client, prov
   const model = team[0].model;
   const usage = { calls: 0, input: 0, output: 0, by: {} };
   let day = ''; let used = 0; let last = null;
+  let refused = null; // the last agent line a check refused: { agent, check, line }, for agents:check
   const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const safeMessage = (e) => (apiKey && String(e?.message).includes(apiKey.trim()) ? 'the key is not valid' : e?.message || e);
 
@@ -140,13 +150,15 @@ export function createAgents({ apiKey = process.env.SARVAM_API_KEY, client, prov
     client: asClient,
     providers: () => team.map((p) => ({ name: p.name, model: p.model, ...p.status() })),
     lastProvider: () => last,
+    lastRefused: () => { const r = refused; refused = null; return r; },
     today: () => ({ used, dailyLimit }),
     /** Sathi. Returns { kind, book, line } | { kind, reply } | null. */
     async lead(said, ctx, { customers = [], vendors = [], nicknames = '' } = {}) {
       const sathi = loadAgent('sathi');
       const messages = [
         { role: 'system', content: sathi.system({
-          forms: [listed(FORMS.slice(0, 12)), listed(BUSINESS_FORMS.slice(0, 5)), listed(BAZAAR_FORMS.slice(0, 3)), listed(APP_FORMS.slice(0, 4))].join('\n'),
+          // Every form the app can carry out, by book: Sathi decides which one was meant, so it must know them all.
+          forms: [`Khata:\n${listed(FORMS)}`, `Business:\n${listed(BUSINESS_FORMS)}`, `Bazaar:\n${listed(BAZAAR_FORMS)}`, `App:\n${listed(APP_FORMS)}`].join('\n'),
           customers: customers.map((c) => c.name).join(', ') || 'none yet',
           vendors: vendors.map((v) => v.name).join(', ') || 'none yet',
           nicknames,
@@ -187,6 +199,28 @@ export function createAgents({ apiKey = process.env.SARVAM_API_KEY, client, prov
         { role: 'user', content: agent.user({ field, question: question || field, choices: choices.length ? `Choices: ${choices.join(', ')}` : '', reply }) },
       ]));
       return !out || /^unknown\b/i.test(out) || !roman(out) ? null : out;
+    },
+    /**
+     * The narrator: the spoken answer to a question, from the rows the rules read out of the database.
+     * facts: those rows as text. Returns the line, or null (the rules' own read-back is used instead).
+     */
+    async narrate({ said, facts, turns = [], customers = [], vendors = [] }) {
+      const agent = loadAgent('narrator');
+      const earlier = turns.length ? `Earlier:\n${turns.map(([u, a]) => `Person: ${u}\nApp: ${a}`).join('\n')}` : '';
+      // The records sit right above each question, in the examples and in the real one alike.
+      const raw = await ask(agent, [
+        { role: 'system', content: agent.system({}) },
+        ...agent.examples.flatMap((ex) => [
+          { role: 'user', content: agent.user({ facts: ex.facts, said: ex.said }) },
+          { role: 'assistant', content: ex.line },
+        ]),
+        { role: 'user', content: agent.user({ facts, earlier, said }) },
+      ]);
+      const out = String(raw || '').replace(/\s+/g, ' ').trim().replace(/^["“']+|["”']+$/g, '').slice(0, 400);
+      if (!out || /^unknown\b/i.test(out)) { refused = { agent: 'narrator', check: raw == null ? 'no answer' : 'said UNKNOWN', line: out }; return null; }
+      const failed = failedCheck(agent.checks, out, { facts, question: said, customers, vendors });
+      if (failed) { refused = { agent: 'narrator', check: failed, line: out }; return null; }
+      return out;
     },
     /** The negotiator: one owner's message about a deal the rules worked out (bazaar-deals.js). */
     async negotiator(facts) {

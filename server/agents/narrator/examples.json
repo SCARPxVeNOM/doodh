@@ -1,0 +1,12 @@
+[
+  {
+    "facts": "App's own answer: Ramesh Kumar ka November ka bill ₹1,540. ₹500 payment aaya, ₹1,040 baaki.\n{\"bill\":{\"customer\":\"Ramesh Kumar\",\"month\":\"2026-11\",\"litresDelivered\":25.5,\"monthCharges\":1540,\"payments\":500,\"closing\":1040}}",
+    "said": "Ramesh ka kitna baaki hai",
+    "line": "Ramesh Kumar ka ₹1,040 baaki hai. November ka bill ₹1,540 tha, jismein se ₹500 aa chuke hain."
+  },
+  {
+    "facts": "App's own answer: Kal subah 18 litre 9 ghar, shaam 6 litre 3 ghar.\n{\"delivery\":{\"date\":\"2026-11-29\",\"totals\":{\"morning\":18,\"evening\":6},\"skipped\":[\"Pooja Singh\"]}}",
+    "said": "kal kitna doodh jaana hai",
+    "line": "Kal subah 18 litre 9 gharon mein aur shaam ko 6 litre 3 gharon mein jaayega. Pooja Singh ke yahan kal chhutti hai."
+  }
+]

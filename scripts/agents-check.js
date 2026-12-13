@@ -4,7 +4,7 @@ import { createAgents, rulesRead, trustLine } from '../server/agents/team.js';
 import { createTranslator } from '../server/i18n.js';
 
 const agents = createAgents();
-if (!agents) { console.log('SARVAM_API_KEY is not set in .env'); process.exit(1); }
+if (!agents) { console.log('No agent provider: set SARVAM_API_KEY, or run scripts/hermes-dairysathi.command for Hermes'); process.exit(1); }
 const book = {
   customers: [{ id: 1, name: 'Ramesh Kumar' }, { id: 2, name: 'Suresh Yadav' }, { id: 3, name: 'Pooja Singh' }],
   vendors: [{ id: 1, name: 'Gupta Dairy' }],
@@ -35,4 +35,26 @@ for (const lang of ['en', 'hi', 'ta']) {
   const [a, b] = await tr.many(['Pooja ne ₹600 cash diye, 13 Dec ko. Sahi hai?', 'Kis grahak ka?'], lang);
   console.log(`${String(Date.now() - started).padStart(5)} ms  ${lang}: ${a} | ${b}`);
 }
-console.log(`calls ${agents.usage.calls}, tokens in ${agents.usage.input}, out ${agents.usage.output}`);
+
+// The whole pipeline on a demo book in memory: Sathi → the rules read the database → the Narrator's answer.
+{
+  const { openDb } = await import('../server/db.js');
+  const { createApp } = await import('../server/index.js');
+  const { seedDemo } = await import('../server/seed.js');
+  const db = openDb(':memory:');
+  seedDemo(db, book.today);
+  const server = createApp(db, { voice: null, agents, translator: null, agentPipeline: 'agents' }).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  console.log(`\npipeline (agents), provider order: ${agents.providers().map((p) => `${p.name}${p.safe === false ? ` [not used: ${p.reason}]` : ''}`).join(' → ')}`);
+  for (const text of ['Ramesh ka kitna baaki hai?', 'kal kitna doodh jaana hai', 'kal ki delivery list kholo', 'kiska payment pending hai', 'aaj ka haal batao', 'Ramesh ne 500 cash diye']) {
+    const started = Date.now();
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    const out = await res.json();
+    const how = out.narrated ? `Narrator (${agents.lastProvider()})` : out.readOnly ? 'rules\' words' : 'draft, waits for haan';
+    console.log(`${String(Date.now() - started).padStart(5)} ms  ${text}  →  [${out.command?.intent}, ${how}] ${out.readback}`);
+    const no = agents.lastRefused();
+    if (no && !out.narrated && out.readOnly) console.log(`         Narrator's line not used (${no.check}): ${no.line || '(empty)'}`);
+  }
+  server.close();
+}
+console.log(`calls ${agents.usage.calls}, tokens in ${agents.usage.input}, out ${agents.usage.output}, by ${JSON.stringify(agents.usage.by)}`);

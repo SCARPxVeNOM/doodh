@@ -30,7 +30,7 @@ import { createVoice, isEcho, isWav, wavSeconds } from './voice.js';
 import { parseAppCommand } from './app-voice.js';
 import { parseVendor, vendorAnswer, vendorBalances, vendorReport } from './vendors.js';
 import { createAgents } from './agents/team.js';
-import { createConductor } from './conductor.js';
+import { createConductor, pipelineOf } from './conductor.js';
 import { createCustomerAccounts } from './customer-accounts.js';
 import { createCustomerPortal } from './customer-portal.js';
 import { memoryFor } from './agents/memory.js';
@@ -70,7 +70,7 @@ const cookieOf = (req, name) => req.get('cookie')?.split(/;\s*/).find((c) => c.s
 const customersLiteOf = (db) => db.prepare('SELECT id, name, phone FROM customers WHERE active=1 ORDER BY name').all();
 
 export function createApp(db, { rephrase, voice = createVoice(), demoTools = false, privateMember = null, draftProofs, extraNames = null,
-  agents = privateMember ? null : createAgents(), translator = privateMember ? null : createTranslator({ agents }), metaAgents = null } = {}) {
+  agents = privateMember ? null : createAgents(), translator = privateMember ? null : createTranslator({ agents }), metaAgents = null, agentPipeline = pipelineOf() } = {}) {
   // The khata and records agents (ai.js) go through the same providers as the rest of the team.
   if (rephrase === undefined) rephrase = agentRephraser(agents ?? metaAgents);
   const app = express();
@@ -80,7 +80,7 @@ export function createApp(db, { rephrase, voice = createVoice(), demoTools = fal
   // sit in front of the whole private server instead: createPrivateApp.)
   if (!privateMember) {
     app.use(createLanguageLayer({ translator }));
-    app.use(createConductor({ agents, root: () => app,
+    app.use(createConductor({ agents, root: () => app, pipeline: agentPipeline,
       lookup: () => ({ db, customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() }) }));
   }
   // The background photo is AVIF, which this version of express.static does not know the type of.
@@ -119,7 +119,7 @@ export function createApp(db, { rephrase, voice = createVoice(), demoTools = fal
     // Sarvam speech in and out. Off: the phone's own browser speech, as before.
     voice: { cloud: Boolean(voice), ...(voice ? voice.model : {}) },
     // The Sarvam agents (conversation, follow-ups) and the languages the app can switch to.
-    agents: { enabled: Boolean(agents ?? metaAgents), model: (agents ?? metaAgents)?.model ?? null },
+    agents: { enabled: Boolean(agents ?? metaAgents), model: (agents ?? metaAgents)?.model ?? null, pipeline: (agents ?? metaAgents) ? agentPipeline : 'rules' },
     languages: Object.keys(LANGUAGES),
   }));
 
@@ -157,7 +157,7 @@ export function createApp(db, { rephrase, voice = createVoice(), demoTools = fal
   app.get('/api/agents', (_req, res) => {
     const team = agents ?? metaAgents;
     res.json({
-      enabled: Boolean(team), model: team?.model ?? null, today: team?.today?.() ?? null,
+      enabled: Boolean(team), model: team?.model ?? null, today: team?.today?.() ?? null, pipeline: team ? agentPipeline : 'rules',
       providers: team?.providers?.() ?? [], last: team?.lastProvider?.() ?? null,
       agents: listAgents().map(({ name, title, role, when, model, checks, memory, handsTo }) => ({ name, title, role, when, model, checks, memory, handsTo })),
       nicknames: memoryFor(db).nicknames(60),
@@ -745,7 +745,7 @@ function transliterateName(field, spoken, resolve) {
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
 export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, push = null, secureCookies = true, rephrase, now,
-  agents = createAgents(), translator = createTranslator({ agents }), voice = createVoice(), customerAccounts = null }) {
+  agents = createAgents(), translator = createTranslator({ agents }), voice = createVoice(), customerAccounts = null, agentPipeline = pipelineOf() }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit:'100kb'}));
@@ -789,7 +789,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     dairyApp: (businessId) => dairyFor(resolveDairy(businessId), customerSide(businessId)) }));
   app.use('/api', createSessionRouter({identityStore, phoneVerifier, secureCookies, now}));
   // The agents hear a sentence before the Bazaar and the khata do, with this dairy's own names.
-  app.use(createConductor({ agents, root: () => app, lookup: (req) => {
+  app.use(createConductor({ agents, root: () => app, pipeline: agentPipeline, lookup: (req) => {
     if (!req.member) return null;
     const db = resolveDairy(req.member.businessId);
     return { db, customers: customersLiteOf(db), vendors: db.prepare('SELECT id, name FROM vendors WHERE active=1 ORDER BY name').all(), today: todayIST() };
@@ -838,7 +838,7 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     if (!dairy) {
       dairy = express();
       if (receiptShares) dairy.use(receiptShares.router({db,member}));
-      dairy.use(createApp(db, {privateMember:member, draftProofs, rephrase:aiFor(db), extraNames:bazaarNames, metaAgents:agents, voice}));
+      dairy.use(createApp(db, {privateMember:member, draftProofs, rephrase:aiFor(db), extraNames:bazaarNames, metaAgents:agents, voice, agentPipeline}));
       applications.set(db, dairy);
     }
     return dairy;

@@ -1,0 +1,20 @@
+{
+  "title": "Narrator",
+  "role": "Says the answer to a question out loud, in natural spoken Hinglish, from the rows the rules just read out of this dairy's database. Questions only, never a save.",
+  "when": "AGENT_PIPELINE=agents and the reply is a read-only answer (bill, dues, deliveries, customers, vendors, business totals, the day's summary).",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 180,
+  "output": "line",
+  "checks": [
+    "roman-only",
+    "numbers-in-records",
+    "names-in-records"
+  ],
+  "memory": [
+    "conversation"
+  ],
+  "handsTo": [
+    "speaker"
+  ]
+}

@@ -15,13 +15,18 @@ import { SarvamAIClient } from 'sarvamai';
 
 const SARVAM_MODEL = 'sarvam-105b-conversations';
 const RECHECK_MS = 10 * 60_000;
+const RETRY_UNREACHABLE_MS = 60_000; // Hermes not answering at all: try again soon, it may just be starting
 
-/** Every tool name anywhere in a /v1/toolsets answer. */
+/**
+ * Every tool name in a /v1/toolsets answer that is switched on. Hermes lists every toolset it knows, each
+ * with "enabled": true or false; one marked false is off. A toolset that does not say is counted as on.
+ */
 export function toolsIn(body) {
   const names = [];
   const walk = (o) => {
     if (Array.isArray(o)) o.forEach(walk);
     else if (o && typeof o === 'object') {
+      if (o.enabled === false || o.enabled === 'false') return;
       for (const [k, v] of Object.entries(o)) {
         if (k === 'tools' && Array.isArray(v)) v.forEach((t) => names.push(typeof t === 'string' ? t : t?.name || JSON.stringify(t)));
         else walk(v);
@@ -38,7 +43,7 @@ export function createHermes({
 } = {}) {
   if (!key) return null;
   const base = url.replace(/\/$/, '');
-  let safe = null; let checkedAt = 0; let reason = 'not checked yet';
+  let safe = null; let checkedAt = 0; let reason = 'not checked yet'; let unreachable = false;
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
   async function call(path, init = {}, ms = timeoutMs) {
     const ctl = new AbortController();
@@ -50,14 +55,25 @@ export function createHermes({
     } finally { clearTimeout(t); }
   }
   async function check() {
-    if (safe !== null && now() - checkedAt < RECHECK_MS) return safe;
+    if (safe !== null && now() - checkedAt < (unreachable ? RETRY_UNREACHABLE_MS : RECHECK_MS)) return safe;
     checkedAt = now();
+    const was = safe;
+    unreachable = false;
     try {
       const tools = toolsIn(await call('/toolsets', {}, 5000));
       safe = tools.length === 0;
       reason = safe ? 'no tools' : `tools switched on: ${[...new Set(tools)].slice(0, 8).join(', ')}`;
-    } catch (e) { safe = false; reason = `could not check its tools (${e.name === 'AbortError' ? 'timed out' : e.message})`; }
+    } catch (e) {
+      safe = false;
+      // "fetch failed": nothing listens at that address. A 404 or 401: something does, but not this profile.
+      unreachable = e.name === 'AbortError' || /fetch failed|ECONNREFUSED/i.test(String(e.message) + String(e.cause?.code || ''));
+      reason = unreachable ? `nothing answers at ${base} (Hermes's API server is not running; retrying every minute)`
+        : /404/.test(e.message) ? `no profile at ${base} (Hermes 404: turn on gateway.multiplex_profiles)`
+          : /401|403/.test(e.message) ? `Hermes refused the key for ${base}`
+            : `could not check its tools (${e.message})`;
+    }
     if (!safe) console.warn(`Hermes not used: ${reason}. Run scripts/hermes-dairysathi.command. Using Sarvam.`);
+    else if (was !== true) console.log(`Hermes in use for the agents (${base}).`);
     return safe;
   }
   return {

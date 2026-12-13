@@ -6,9 +6,11 @@
 #  - No tools for its API (no terminal, files, web), and Hermes's own memory off: DairySathi keeps its
 #    own memory per dairy. The app checks the tools again itself and uses Sarvam if any are on.
 #  - Its API: this Mac runs one Hermes gateway for every profile, so the API listener is switched on
-#    once (localhost only, port 8642) and this profile answers under /p/dairysathi/v1 with its own
-#    random key. The address and key go to this project's .env (AGENT_PROVIDER=hermes). Keys are
-#    never printed. Your default profile gets no key, so its full agent is not reachable through it.
+#    once (localhost only, port 8642) with profile multiplexing (gateway.multiplex_profiles), and this
+#    profile answers under /p/dairysathi/v1 with its own random key. The address and key go to this
+#    project's .env (AGENT_PROVIDER=hermes). Keys are never printed. Hermes will not open its API
+#    without a key, so the default profile gets a random one too; it is never given to the app, so
+#    your default profile's full agent stays unreachable from DairySathi.
 cd "$(dirname "$0")/.."
 P=dairysathi; PORT=8642; MODEL=${HERMES_DAIRY_MODEL:-gpt-5.6-luna}
 LOG=data/hermes-setup.log; mkdir -p data; : > "$LOG"
@@ -46,10 +48,15 @@ for k in API_SERVER_ENABLED API_SERVER_PORT API_SERVER_HOST; do unsetenv "$ENVF"
 KEY=$(grep -E '^API_SERVER_KEY=' "$ENVF" | cut -d= -f2-); [ -n "$KEY" ] || KEY=$(openssl rand -hex 24)
 setenv "$ENVF" API_SERVER_KEY "$KEY"; setenv "$ENVF" API_SERVER_MODEL_NAME $P
 DEF="$HOME/.hermes/.env"
-grep -q '^API_SERVER_ENABLED=true' "$DEF" 2>/dev/null || { setenv "$DEF" API_SERVER_ENABLED true; setenv "$DEF" API_SERVER_HOST 127.0.0.1; }
+setenv "$DEF" API_SERVER_ENABLED true
+grep -q '^API_SERVER_HOST=' "$DEF" 2>/dev/null || setenv "$DEF" API_SERVER_HOST 127.0.0.1
+# The API does not start without a key. The default profile's own key stays here and is never shown.
+grep -qE '^API_SERVER_KEY=.+' "$DEF" 2>/dev/null || setenv "$DEF" API_SERVER_KEY "$(openssl rand -hex 32)"
+# /p/<profile>/v1 exists only with multiplexing on.
+run hermes -p default config set gateway.multiplex_profiles true
 PORT=$(grep -E '^API_SERVER_PORT=' "$DEF" | cut -d= -f2-); PORT=${PORT:-8642}
 URL="http://127.0.0.1:$PORT/p/$P/v1"
-setenv .env AGENT_PROVIDER hermes; setenv .env HERMES_API_URL "$URL"; setenv .env HERMES_API_KEY "$KEY"; setenv .env HERMES_MODEL $P
+setenv .env AGENT_PROVIDER hermes; setenv .env AGENT_PIPELINE agents; setenv .env HERMES_API_URL "$URL"; setenv .env HERMES_API_KEY "$KEY"; setenv .env HERMES_MODEL $P
 chmod 600 "$ENVF" "$DEF" .env
 say "API address: $URL (key written to the profile and to .env, not shown)."
 
@@ -60,9 +67,30 @@ run hermes -p default gateway restart
 for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$PORT/health" && break; sleep 1; done
 run hermes gateway list
 curl -s -o /dev/null -w "API on $PORT: HTTP %{http_code}\n" "http://127.0.0.1:$PORT/health" | tee -a "$LOG"
+if ! curl -s -o /dev/null "http://127.0.0.1:$PORT/health"; then
+  say "Hermes's API did not open on port $PORT. To see why, open Terminal and run:  hermes -p default gateway stop; hermes gateway"
+  say "and look for the line '[API Server] API server listening on http://127.0.0.1:$PORT' or an error just before it."
+  read -n1; exit 1
+fi
+say "Profile reachable: $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" "$URL/models") (200 is right; 404 means multiplexing is off)"
 AUTH="Authorization: Bearer $KEY"
-say "Tools its API offers (must be none):"
-curl -s -H "$AUTH" "$URL/toolsets" | tee -a "$LOG" | head -c 1500; echo
+# The toolsets switched on for this profile's API, by name (a plugin's switch themselves on everywhere).
+toolsets_on() { curl -s -H "$AUTH" "$URL/toolsets" | tee -a "$LOG" | python3 -c 'import json,sys
+d=json.load(sys.stdin); sets=d.get("data") or d.get("toolsets") or []
+print(" ".join(s.get("name","?") for s in sets if s.get("enabled") is not False and s.get("tools")))' 2>/dev/null; }
+ON=$(toolsets_on)
+if [ -n "$ON" ]; then
+  say "Switching off for DairySathi's API only (your own Hermes keeps them): $ON"
+  for t in $ON; do
+    run hermes -p "$P" tools disable "$t" --platform api_server
+    run hermes -p "$P" plugins disable "$t"
+  done
+  run hermes -p default gateway restart
+  for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$PORT/health" && break; sleep 1; done
+  ON=$(toolsets_on)
+fi
+say "Tools switched on for its API (must be none): ${ON:-none (good)}"
+[ -n "$ON" ] && say "  DairySathi will not use Hermes while these are on. Run:  hermes -p $P tools   and switch them off for the API server."
 START=$(python3 -c 'import time;print(time.time())')
 REPLY=$(curl -s -m 60 -H "$AUTH" -H 'content-type: application/json' "$URL/chat/completions" \
   -d '{"model":"dairysathi","stream":false,"max_tokens":20,"messages":[{"role":"system","content":"Reply with the single word: ready"},{"role":"user","content":"ready?"}]}')

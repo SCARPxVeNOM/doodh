@@ -43,7 +43,7 @@ export function loadAgent(name) {
 }
 
 // The order the Agents panel shows them in: the lead first, then the order work is handed on.
-const ORDER = ['sathi', 'khata', 'records', 'business', 'app', 'answer', 'negotiator', 'speaker'];
+const ORDER = ['sathi', 'khata', 'records', 'business', 'app', 'answer', 'narrator', 'negotiator', 'speaker'];
 /** Every agent in the team, for the Agents panel and the docs. */
 export const listAgents = () => readdirSync(HERE, { withFileTypes: true })
   .filter((d) => d.isDirectory() && existsSync(path.join(HERE, d.name, 'agent.json')))
