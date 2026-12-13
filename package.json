@@ -17,7 +17,8 @@
     "seed": "node server/seed.js --reset",
     "test": "node --test test/*.test.js",
     "ai:compare": "node --env-file-if-exists=.env scripts/ai-compare.js",
-    "sarvam:check": "node --env-file-if-exists=.env scripts/sarvam-check.js"
+    "sarvam:check": "node --env-file-if-exists=.env scripts/sarvam-check.js",
+    "voice:check": "node --env-file-if-exists=.env scripts/voice-check.js"
   },
   "dependencies": {
     "express": "^4.22.3",

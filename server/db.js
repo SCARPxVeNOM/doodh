@@ -115,6 +115,23 @@ CREATE TABLE IF NOT EXISTS saves (
   result TEXT NOT NULL,
   at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Business purchases and sales (another dairy, a chai shop). Never part of a household's bill.
+CREATE TABLE IF NOT EXISTS trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('sale','purchase')),
+  party TEXT NOT NULL,
+  qty REAL NOT NULL,
+  rate REAL NOT NULL,
+  amount REAL NOT NULL,
+  source_text TEXT,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  recorded_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  voided_by TEXT,
+  voided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_trades_date ON trades(date);
 CREATE INDEX IF NOT EXISTS idx_events_cust_date ON events(customer_id, date);
 CREATE INDEX IF NOT EXISTS idx_payments_cust_date ON payments(customer_id, date);
 
@@ -176,5 +193,5 @@ export function audit(db, actor, action, customerId, detail) {
 }
 
 export function resetDb(db) {
-  db.exec("DELETE FROM saves; DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
+  db.exec("DELETE FROM saves; DELETE FROM trades; DELETE FROM audit; DELETE FROM bills; DELETE FROM payments; DELETE FROM events; DELETE FROM rates; DELETE FROM schedules; DELETE FROM customers; DELETE FROM sqlite_sequence WHERE name IN ('audit', 'trades', 'bills', 'payments', 'events', 'rates', 'schedules', 'customers'); UPDATE khata_revision SET revision = revision + 1 WHERE id = 1;");
 }

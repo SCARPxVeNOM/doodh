@@ -146,4 +146,4 @@ Each step starts with failing tests and ends with the full tests, typecheck and 
 
 ## 9. Not in this build
 
-Payments, curd and paneer, dictated business purchases and sales, ratings, chat, delivery tracking, price suggestions and full offline use. Alerts were added afterwards (see the README); phone notifications for a closed app are still not built.
+Payments, curd and paneer, ratings, chat, delivery tracking, price suggestions and full offline use. Added afterwards (see the README): alerts in the open app, notifications for a closed app, and dictated business purchases and sales. A sale naming a business the khata does not know now asks "Grahak ko diya, Bazaar mein, ya vyapar ki entry?".

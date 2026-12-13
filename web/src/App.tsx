@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpenText, History, Mic, MonitorSmartphone, Moon, Sun, Users, WifiOff } from 'lucide-react';
 import { api } from './lib/api';
+import { flush, waiting } from './lib/outbox';
 import { storage } from './lib/format';
 import type { Activity, Meta } from './lib/types';
 import { applyTheme, getTheme, setTheme, type Theme } from './lib/theme';
@@ -35,6 +36,8 @@ export interface Shared {
   notify: (text: string, tone?: ToastMsg['tone'], action?: ToastMsg['action']) => void;
   refresh: () => void;
   go: (v: View, opts?: { customerId?: number; date?: string }) => void;
+  /** What the voice can change besides the page: the theme, who is speaking, signing out. */
+  app: { view: View; setTheme: (t: Theme) => void; setOperator: (name: string) => void; logout: (() => Promise<void>) | null };
   focusCustomer: number | null;
   focusDate: string | null;
 }
@@ -59,6 +62,7 @@ function DairyApp({ member, logout }: { member: Member | null; logout: () => Pro
   const [focusCustomer, setFocusCustomer] = useState<number | null>(null);
   const [focusDate, setFocusDate] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
+  const [queued, setQueued] = useState(() => waiting().length);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   useEffect(() => { applyTheme(theme); }, [theme]);
   const chooseTheme = (t: Theme) => { setTheme(t); setThemeState(t); };
@@ -111,10 +115,25 @@ function DairyApp({ member, logout }: { member: Member | null; logout: () => Pro
     return () => { clearInterval(t); window.removeEventListener('online', back); window.removeEventListener('offline', gone); };
   }, [notify, member]);
 
+  // Saves kept on the phone while offline: sent as soon as the server answers again.
+  useEffect(() => {
+    const count = () => setQueued(waiting().length);
+    const send = () => flush((text, ok) => { notify(text, ok ? 'ok' : 'error'); if (ok) refresh(); }).then(count);
+    window.addEventListener('outbox-change', count);
+    window.addEventListener('online', send);
+    const t = setInterval(() => { if (waiting().length && navigator.onLine) send(); }, 15_000);
+    send();
+    return () => { clearInterval(t); window.removeEventListener('outbox-change', count); window.removeEventListener('online', send); };
+  }, [notify, refresh]);
+
   if (failed) return <div className="main"><h1 className="page-title">Server se jud nahi paaye</h1><p className="page-sub">{failed}. Server chal raha hai, check kariye, phir page refresh kariye.</p></div>;
   if (!meta) return null;
 
-  const shared: Shared = { signedIn: Boolean(member), meta, operator: operator || 'Family', tick, notify, go, focusCustomer, focusDate, refresh };
+  const app = {
+    view, setTheme: chooseTheme, logout: member ? logout : null,
+    setOperator: (name: string) => { storage.set('operator', name); setOperator(name); setAskWho(false); },
+  };
+  const shared: Shared = { signedIn: Boolean(member), meta, operator: operator || 'Family', tick, notify, go, app, focusCustomer, focusDate, refresh };
   const signOut = <Button variant="outline" onClick={() => logout().catch(e => notify(e.message, 'error'))}>Sign out</Button>;
   const screen = {
     speak: <Speak {...shared} />,
@@ -166,11 +185,17 @@ function DairyApp({ member, logout }: { member: Member | null; logout: () => Pro
         {!online && (
           <div className="offline-bar" role="alert">
             <WifiOff />
-            <span>Server se sampark toot gaya hai. Abhi ki entries save nahi hongi. Net aate hi apne aap jud jayega.</span>
+            <span>Server se sampark toot gaya hai. Boli hui entries phone mein rakhi jayengi aur net aate hi apne aap save hongi.{queued ? ` ${queued} entry line mein.` : ''}</span>
           </div>
+        )}
+        {online && queued > 0 && (
+          <div className="offline-bar" role="status"><WifiOff /><span>{queued} entry line mein hain, bheji ja rahi hain…</span></div>
         )}
         {screen}
       </main>
+      {/* Every other page keeps a mic too, so the whole app can be run by voice. Outside the frosted
+          sheet, which would otherwise hold it in place instead of the screen. */}
+      {view !== 'speak' && <Speak key="dock" {...shared} docked />}
 
       <nav className="bottom-nav" aria-label="Sections">
         {NAV.map(({ id, label, icon: Icon }) => (

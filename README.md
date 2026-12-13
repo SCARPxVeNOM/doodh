@@ -15,7 +15,6 @@ DairySathi lets Maa or Bhai **say** the change in Hindi or Hinglish. The app rea
 back, asks only what is unclear, and saves it once they confirm. Both phones see it,
 the delivery list reflects it, and the monthly bill remembers it.
 
-![DairySathi on a phone: the Bolo screen with one mic, the delivery round inside Grahak, and receipts going out to every customer one tap at a time](docs/phone.jpg)
 
 **Live demo: https://dairysathi.vercel.app** (works on phones too; the mic needs Chrome or Edge).
 
@@ -77,7 +76,7 @@ TWILIO_VERIFY_SERVICE_SID=
 
 Replace the sample domain and fill in the Twilio Verify credentials in the host's environment file. The service account needs write access to `PRIVATE_DATA_DIR`. Before onboarding real customers, use two test phones to check SMS sign-in, isolated khatas, and receipt sharing and revocation. Set up SQLite-consistent backups of all databases in the private data directory and rehearse a restore. If an existing dairy needs to bring its data, rehearse the offline adoption described in [the Wave 3 implementation plan](docs/wave-3-implementation.md) using a copy first.
 
-To try private mode on one computer without Twilio, set `TEST_SMS_CODE` to any six digits. The server then listens only on localhost.
+To try private mode on one computer without Twilio, set `TEST_SMS_CODE` to any six digits, or `MOCK_SMS=true` for a pretend SMS: each request makes a new random code that appears in the app (as if it had arrived) and in the server's terminal, good for 10 minutes and one use. Either way the server listens only on localhost and refuses to start with `NODE_ENV=production` or `PUBLIC_URL`. On a Mac, double-click `start-private.command` (mock SMS, data in `data/mock-private`) or `start-local.command` (the open demo with demo customers).
 
 Family members share one khata. The owner says "Parivaar mein Suresh ko jodo" and gives the phone number; Suresh signs in with that number within 7 days. "Suresh ko app se hatao" ends that access at once, and "sab phone se logout karo" signs a person out everywhere.
 
@@ -85,7 +84,9 @@ Family members share one khata. The owner says "Parivaar mein Suresh ko jodo" an
 
 Signed-in businesses buy and sell milk from the same mic: "20 litre doodh bechna hai, kal subah aath baje tak", "kaun doodh bech raha hai", "aath litre bik gaya", "meri post rok do". Posts live in `bazaar.sqlite` beside `identity.sqlite`, never in a dairy's khata. Back up both. The phone's location works only over HTTPS or on localhost. Without it the owner picks from `server/localities.json`; check those places on a map before launch.
 
-**Alerts.** "Paas mein doodh aaye to batana" or "koi kharidar aaye to batana" turns them on and "alert band karo" turns them off; they are off until asked for. While the Bolo screen is open, a new matching post within 5 km is shown and spoken, once per shop. An owner is also told once when a post runs out of time. Between 9 pm and 5 am alerts are shown but not spoken. They do not reach a closed app or a locked phone.
+**Alerts.** "Paas mein doodh aaye to batana" or "koi kharidar aaye to batana" turns them on and "alert band karo" turns them off; they are off until asked for. While the Bolo screen is open, a new matching post within 5 km is shown and spoken, once per shop. An owner is also told once when a post runs out of time. Between 9 pm and 5 am alerts are shown but not spoken. After "alert chalu", the app offers *Band app mein bhi batayein*: with the phone's permission, the same alerts arrive as notifications when the app is closed (checked once a minute, each told once, silent at night). This needs HTTPS. The server makes its own push key on first start and keeps it in `bazaar.sqlite`; signing out stops notifications on that phone.
+
+**Business entries.** Month-end purchases and sales with other businesses are kept apart from the households: "Gupta Dairy se 200 litre kharida, 48 rupaye", "Sharma Tea Stall ko 120 litre becha 55 rupaye litre", "vyapar mein likho …". The app reads back the business, litres, rate, the total it worked out and the date, and saves after "haan". "Is mahine vyapar ka hisaab" reads out what was sold and bought. A grahak's bill never changes, and the Bazaar is not touched. This works in the open demo too.
 
 Complaints ("iski report karo") are reviewed by hand:
 
@@ -104,6 +105,20 @@ mic also works on phones. Two differences from Docker:
 - **Sarvam AI is on** at the live link: the key is stored as a hidden secret in the Vercel project's environment variables, never in the code. At most 200 Sarvam calls a day per running copy (`AI_DAILY_LIMIT`). A copy run without the key, like a fresh `docker compose up`, falls back to the rules and shows the "key not set" notice.
 
 Deploy your own copy: `npx vercel deploy --prod` from this folder. `.vercelignore` keeps `.env` and `keys.txt` out of the upload.
+
+## Voice in and out
+
+With `SARVAM_API_KEY` set, the app listens and speaks through Sarvam AI; without it, the browser's own speech is used as before.
+
+- **Listening.** The phone records the instruction itself and prepares it for the recogniser: echo cancellation, noise suppression and automatic gain from the microphone; a 90 Hz high-pass filter for fan and generator hum; voice activity detection against the room's measured noise floor (the take starts with the first syllable, 400 ms of lead-in kept, and ends after about a second's pause, so "paanch sau… pachaas" stays one number); silence trimmed; loudness of the voiced part brought to about -20 dBFS without clipping; resampled to 16 kHz mono WAV. The server sends it to Saaras v4 (code-mixed Hindi, so "UPI" and "cash" come back in Latin letters) with the dairy's customer names as hints, so "Pooja" is not heard as "puja". The transcript goes through the same rules and read-back as typed text.
+- **Speaking.** Read-backs are transliterated to Devanagari and spoken by Bulbul v3 in a woman's voice (`SARVAM_TTS_SPEAKER`, default `ishita`), cached by text.
+- **Answering over the read-back.** The mic opens while the app is still talking. When the person speaks, the read-back gets quiet; it stops once the words are known to be theirs. A take that is only the app's own words heard back through the speaker is dropped.
+- **Cues.** A rising tone when the mic opens, a falling one when it heard you, a chime when saved, a low tone on errors, with a short vibration on phones.
+- **Checked in Chrome** with a fake microphone: a soft speaker, a loud one, a noisy room, a click before speaking and silence. `npm run voice:check` makes one real call each way with your key and writes `voice-check.mp3`.
+
+**The whole app by voice.** Every page has a mic: Bolo is the big one, and every other page keeps a small one at the bottom that carries on listening when a spoken command changes the page. "Grahak page kholo", "Ramesh ka page kholo", "kal ki delivery list dikhao", "Hisaab kholo", "Log kholo", "Bolo par chalo", "wapas jao", "dark mode karo" / "light mode", "English mein sunna hai", "print karo", "likhna hai", "chup", "logout karo", "main Bhai hoon" (open demo), "notification chalu karo", "ginti saaf karo" and "demo data reset karo" (both after "haan"). Every record in the khata, the business book, the Bazaar and the family list already had a spoken form. What still needs a finger: the WhatsApp Send button and the phone's dialler (other apps), the browser's own permission prompts, and the card's Save button when a person would rather tap.
+
+New spoken jobs: **"Aaj ka haal batao"** (today's rounds, money in, dues, and a reminder to close last month early in the month; also a button), **"Kya bol sakte hain?"** (examples, said aloud), and **"Mahina band karo"** (last month's totals read out, every bill finalized after "haan", then straight on to "Sabko receipt bhej dein?"). Sign-up fields have a mic each.
 
 ## The core flow (all by voice)
 
@@ -223,11 +238,6 @@ in Anek Devanagari, which handles Hindi and Latin script in one family. It works
 (bottom navigation) and on a desktop (side rail), in light and dark mode, and the phone's
 Back button moves between tabs.
 
-![Desktop: after "Ramesh ko receipt bhej do", the bill on a khata page with WhatsApp, the receipt PDF and share](docs/voice.jpg)
-
-![The receipt PDF a customer opens from WhatsApp](docs/receipt.jpg)
-
-![Monthly bill drawn as a khata page](docs/khata-bill.jpg)
 
 ## Configuration (all optional)
 
@@ -373,8 +383,8 @@ the records; the rules and the family's "haan" decide what is saved.
 
 - Speech recognition quality depends on the browser (Chrome/Edge). Firefox falls back to typing.
 - Browsers only allow the mic on a secure page: `http://localhost` on the same computer, or `https`. Opening `http://<computer-ip>:3000` on a phone shows the app but the mic is blocked (the app says so). To try voice on a phone, open the live link (https://dairysathi.vercel.app) or put your own copy behind https.
-- The phones stay in sync by polling every 3 seconds, which is fine for a family of 2–3. There is no login yet; the operator name is chosen on each phone.
-- Saving needs a connection to the server. Entries are not queued offline yet; the app says so when the connection drops.
+- The phones stay in sync by polling every 3 seconds, which is fine for a family of 2–3. In private mode each person signs in with an SMS code; the open demo picks an operator name on each phone instead.
+- Understanding a sentence needs the server. If the network drops after the read-back, the confirmed save waits on the phone and is sent by itself when the network is back (counted once). A whole sentence cannot be understood offline.
 - WhatsApp sharing uses `wa.me` links and needs a human tap. WhatsApp lets no app send messages by itself except through the paid WhatsApp Business API (a Meta business account, approved message templates, per-message fees), which would break the "no keys, no paid services" rule. So *Sabko receipt bhejiye* prepares every receipt and opens each customer's chat in turn with the message written; the family taps Send. Reading WhatsApp messages automatically is out of scope.
 - Receipt PDFs use the PDF's built-in fonts, so ₹ is printed as "Rs" and a name written only in Devanagari is left off the PDF (the WhatsApp text keeps it). A receipt link is not signed: it shows what its link says, so treat it like the WhatsApp text, not like a stamped document.
 - Open business rules (PRD §20) use stated defaults: compensation is valued at the skip-day rate, and skipped litres stay eligible across months.

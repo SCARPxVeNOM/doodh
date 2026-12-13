@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { KeyRound, Keyboard, Languages, MicOff, Mic, Square, SendHorizontal, Sparkles } from 'lucide-react';
-import type { Shared } from '../App';
+import { KeyRound, Keyboard, Languages, MicOff, Mic, Square, SendHorizontal, Sparkles, Sunrise } from 'lucide-react';
+import type { Shared, View } from '../App';
+import type { Theme } from '../lib/theme';
 import { api, NoAnswer } from '../lib/api';
 import { fmtDate, storage, weekday } from '../lib/format';
-import { canListen, speak, stopSpeaking, useVoice, yesNo } from '../lib/speech';
+import { canListen, isSpeaking, setCloudVoice, speak, stopSpeaking, useVoice, usesCloudListening, yesNo } from '../lib/speech';
+import { cue } from '../lib/cues';
+import { keep } from '../lib/outbox';
 import type { CommitResult, Preview } from '../lib/types';
 import { Understood } from '../components/Understood';
 import { useTaskLog } from '../lib/tasks';
+import { enablePush, pushSupported } from '../lib/push';
 
 // One of these shows under the mic, a new one each time the page opens.
 const SAY_LIKE = [
@@ -20,6 +24,9 @@ const SAY_LIKE = [
   '20 litre doodh bechna hai, kal subah aath baje tak',
   'Amit ka 1000 wala payment cancel karo',
   'रमेश को आधा लीटर कंपनसेशन दिया',
+  'Aaj ka haal batao',
+  'Mahina band karo',
+  'Kya bol sakte hain?',
 ];
 
 // Sound-wave bars either side of the mic: still while idle, lively while listening.
@@ -45,7 +52,10 @@ const ALERT_EVERY_MS = 10_000;
 const READING_MS = 60_000;
 const LEFT_OPEN_MS = 10 * 60_000;
 
-export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
+// Hands-free across pages: a spoken "Grahak page kholo" opens the page, and its mic listens on.
+let resumeListening = false;
+
+export default function Speak({ signedIn, meta, notify, refresh, go, app, docked = false }: Shared & { docked?: boolean }) {
   const aiOn = Boolean(meta.ai?.enabled);
   const [lang, setLang] = useState(() => {
     const saved = storage.get('lang') || 'hi-IN';
@@ -53,6 +63,8 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
     return LANGS.some((l) => l.code === saved && (!l.needsAi || aiOn)) ? saved : 'hi-IN';
   });
   const voice = useVoice(lang);
+  // Sarvam speech when the server has the key: cleaner audio in, a natural Hindi voice out.
+  useEffect(() => { setCloudVoice(Boolean(meta.voice?.cloud)); }, [meta.voice?.cloud]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [typed, setTyped] = useState('');
   const [saving, setSaving] = useState(false);
@@ -92,7 +104,7 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
     let asking = false;
     let gone = false;
     const look = async () => {
-      const free = () => !gone && !document.hidden && !busy.current && !open() && !('speechSynthesis' in window && speechSynthesis.speaking);
+      const free = () => !gone && !document.hidden && !busy.current && !open() && !isSpeaking();
       if (asking || !free()) return;
       asking = true;
       try { waiting ??= (await api<{ alert: Preview | null }>('/api/alerts', { method: 'POST', body: {} })).alert; }
@@ -114,6 +126,7 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
   // After every update: read back what was understood, ask what is missing, then listen for the reply.
   // Plain functions on purpose: they must see the current language, not the one from the first render.
   function show(p: Preview) {
+    if (p.command.intent === 'app_nav' && p.readOnly) { runApp(p); return; }
     setPreview(p);
     voice.setState('idle');
     const c = p.command;
@@ -130,12 +143,12 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
     if (q) say += ` ${q.question}`;
     else if (p.conflicts.length) say += ` Dhyan dijiye. ${p.conflicts[0].message}`;
     else if (canSave) say += ' Sahi hai?';
-    speak(say, () => {
-      if (!handsFree.current || !canListen || p.call) return; // the phone call needs the mic now
-      if (q) voice.listen(heard((t) => answerSpoken(q.field, t)));
-      else if (canSave) voice.listen(heard(confirmSpoken));
-      else if (offerSend) voice.listen(heard(sendAllSpoken));
-    });
+    // What the reply will answer. Hands-free, the mic opens by itself for it; with Sarvam speech it opens
+    // at once, so the person can answer over the read-back ("haan" before "Sahi hai?" is finished).
+    const next = !handsFree.current || !canListen || p.call ? null // the phone call needs the mic now
+      : q ? heard((t) => answerSpoken(q.field, t)) : canSave ? heard(confirmSpoken) : offerSend ? heard(sendAllSpoken) : null;
+    if (next && usesCloudListening()) { speak(say); voice.listen(next, { bargeIn: true, quietTimeout: true }); }
+    else speak(say, () => { if (next) voice.listen(next, { quietTimeout: true }); });
   }
 
   function sendAllSpoken(text: string) {
@@ -202,9 +215,15 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
       if (out.ok) {
         const taskId = task.end('saved');
         const msg = out.message || 'Save ho gaya';
+        cue('saved');
+        if (p.command.intent === 'app_nav') refresh();
         const undo = out.undo?.audit ? out.undo : null;
         // A misheard name or date can be taken back in one tap. The record is voided, never erased.
-        notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo, taskId) } : undefined);
+        // Alerts on: offer them for when the app is closed too. The phone asks permission only after this tap.
+        const offer = out.offerPush && pushSupported()
+          ? { label: 'Band app mein bhi batayein', run: () => { enablePush().then((m) => notify(m)).catch((e) => notify((e as Error).message, 'error')); } }
+          : undefined;
+        notify(msg, 'ok', undo ? { label: 'Wapas lo', run: () => takeBack(undo, taskId) } : offer);
         if (out.next) show({ ...out.next, readback: `${msg} ${out.next.readback}` });
         else { clear(); speak(msg); }
         refresh();
@@ -213,11 +232,23 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
       } else if (out.conflicts) show({ ...p, conflicts: out.conflicts });
       else {
         const message = out.error || 'Save nahi hua.';
+        cue('error');
         voice.setState('idle');
         notify(message, 'error');
         speak(message);
       }
     } catch (e) {
+      if (e instanceof NoAnswer && !navigator.onLine) {
+        // No network at all: the save waits on this phone and goes by itself when the network is back.
+        keep(p.command, p.readback);
+        task.end('saved');
+        clear();
+        cue('heard');
+        const msg = 'Net nahi hai. Yeh entry phone mein rakh li hai, net aate hi apne aap save ho jayegi.';
+        notify(msg, 'sync');
+        speak(msg);
+        return;
+      }
       if (e instanceof NoAnswer) { offerResend(); return; }
       const message = (e as Error).message;
       voice.setState('idle');
@@ -235,6 +266,53 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
       refresh();
     } catch (e) { notify((e as Error).message, 'error'); }
   }
+
+  // "Grahak page kholo", "dark mode karo", "print karo", "logout karo": done on this phone, said aloud.
+  function runApp(p: Preview) {
+    const c = p.command as Preview['command'] & { action: string; view?: View; customerId?: number; date?: string; theme?: Theme; name?: string; lang?: string };
+    task.seen(c.intent, { asked: false, understood: true });
+    task.end('answered');
+    voice.setState('idle');
+    voice.setInterim('');
+    setPreview(null);
+    const keep = handsFree.current;
+    // A page that mounts a new mic takes over the listening. If this one stays (the same page,
+    // another grahak), it listens on itself.
+    const leave = (fn: () => void) => {
+      resumeListening = keep;
+      speak(p.readback);
+      fn();
+      if (keep) setTimeout(() => { if (!resumeListening) return; resumeListening = false; voice.listen(heard(send), { bargeIn: true, quietTimeout: true }); }, 500);
+    };
+    switch (c.action) {
+      case 'open': return leave(() => go(c.view!, { customerId: c.customerId, date: c.date }));
+      case 'back': return leave(() => history.back());
+      case 'theme': app.setTheme(c.theme!); break;
+      case 'operator': app.setOperator(c.name!); break;
+      case 'language': if (c.lang) setLanguage(c.lang); break;
+      case 'typing': handsFree.current = false; openTyping(); break;
+      case 'stop': handsFree.current = false; stopSpeaking(); return;
+      case 'print': speak(p.readback, () => window.print()); return;
+      case 'logout': speak(p.readback); app.logout?.().catch((e) => notify((e as Error).message, 'error')); return;
+      case 'notifications':
+        // The phone asks for permission only after a tap, so the voice offers the button.
+        notify('Notification chalu karne ke liye yeh button dabaiye.', 'ok', { label: 'Chalu karein', run: () => { enablePush().then((m) => notify(m)).catch((e) => notify((e as Error).message, 'error')); } });
+        speak(p.readback);
+        return;
+      default:
+    }
+    notify(p.readback || 'Theek hai.');
+    speak(p.readback, () => { if (keep && canListen) voice.listen(heard(send), { quietTimeout: true }); });
+  }
+
+  // A page opened by voice: its mic takes over where the last one stopped.
+  useEffect(() => {
+    if (!resumeListening) return;
+    resumeListening = false;
+    handsFree.current = true;
+    const t = setTimeout(() => voice.listen(heard(send), { bargeIn: true, quietTimeout: true }), 300);
+    return () => clearTimeout(t);
+  }, []);
 
   function clear() {
     setPreview(null);
@@ -273,6 +351,46 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
   const listening = voice.state === 'listening' || voice.state === 'starting';
   const micState = voice.error && voice.state === 'idle' ? 'problem' : voice.state;
 
+  const card = preview && (
+    <Understood
+      preview={preview}
+      onAnswer={(f, v) => { task.input('tapped'); answer(f, v); }}
+      onSave={(force) => { task.input('tapped'); save(force); }}
+      onCancel={() => { task.end('cancelled'); clear(); }}
+      onOpenDelivery={(d) => { clear(); go('delivery', { date: d }); }} today={meta.today} saving={saving} />
+  );
+
+  // On every other page: a mic at the bottom, what it heard, and the card above it.
+  if (docked) {
+    return (
+      <div className="voice-dock" data-open={Boolean(preview) || undefined}>
+        {card && (
+          <div className="dock-sheet">
+            <button type="button" className="dock-close" aria-label="Band kariye" onClick={() => { task.end('cancelled'); clear(); }}>×</button>
+            {card}
+          </div>
+        )}
+        {typing && (
+          <form className="type-row dock-type" onSubmit={onType}>
+            <input ref={typeBox} className="field" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Likhiye" aria-label="Instruction likhiye" />
+            <Button size="icon-lg" className="send-btn rounded-full text-white hover:opacity-90" aria-label="Bhejiye"><SendHorizontal /></Button>
+          </form>
+        )}
+        <div className="dock-bar mic-wrap" data-state={micState} data-metered={voice.level > 0 || undefined} style={{ '--level': voice.level.toFixed(2) } as React.CSSProperties}>
+          <p className="dock-live" aria-live="polite">
+            {voice.error && voice.state === 'idle' ? voice.error
+              : voice.interim || (voice.state === 'listening' ? 'Sun raha hoon… boliye' : voice.state === 'starting' ? 'Mic khul raha hai…'
+                : voice.state === 'thinking' ? 'Samajh raha hoon…' : 'Boliye: “Bolo par chalo”, “Ramesh ka page kholo”…')}
+          </p>
+          <span className="wave" aria-hidden="true">{WAVE}</span>
+          <button className="mic dock-mic" data-state={micState} onClick={onMic} aria-label={listening ? 'Sunna band kariye' : 'Mic dabakar boliye'}>
+            {voice.state === 'listening' ? <Square fill="currentColor" /> : micState === 'problem' ? <MicOff /> : <Mic />}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`bolo${preview ? ' has-preview' : ''}`}>
       <section className="hero stage" aria-labelledby="ask-title">
@@ -281,7 +399,7 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
         <p className="stage-hello">Namaste. {weekday(meta.today)}, {fmtDate(meta.today)}</p>
         <h1 className="ask" id="ask-title">Boliye, kya karna <span className="ask-hi">hai?</span></h1>
 
-        <div className="mic-wrap" data-state={micState}>
+        <div className="mic-wrap" data-state={micState} data-metered={voice.level > 0 || undefined} style={{ '--level': voice.level.toFixed(2) } as React.CSSProperties}>
           <span className="wave" aria-hidden="true">{WAVE}</span>
           <button
             className="mic"
@@ -300,7 +418,9 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
               || (voice.state === 'listening' ? 'Sun raha hoon… boliye'
                 : voice.state === 'starting' ? (slowStart ? 'Chrome mic ki permission maang raha hai. Upar “Allow” dabaiye.' : 'Mic khul raha hai…')
                   : voice.state === 'thinking' ? 'Samajh raha hoon…'
-                    : voice.error ? '' : <>Mic dabaiye aur boliye. Jaise: “{SAY_LIKE[example]}”</>)}
+                    : voice.error ? ''
+                      : meta.customers === 0 ? <>Pehle apna pehla grahak jodiye. Mic dabakar boliye: “Naya grahak Ramu, 1 litre subah, 60 rupaye litre”</>
+                        : <>Mic dabaiye aur boliye. Jaise: “{SAY_LIKE[example]}”</>)}
           </p>
         </div>
 
@@ -329,6 +449,10 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
           <button type="button" className="lang-pick type-toggle" aria-expanded={typing} onClick={() => (typing ? setTyping(false) : openTyping())}>
             <Keyboard aria-hidden="true" />Likhiye
           </button>
+          {/* One tap for the morning summary, read aloud: today's rounds, money in, dues. */}
+          <button type="button" className="lang-pick type-toggle" onClick={() => { handsFree.current = false; task.begin(); task.input('tapped'); send('aaj ka haal batao'); }}>
+            <Sunrise aria-hidden="true" />Aaj ka haal
+          </button>
         </div>
 
         {typing && (
@@ -343,7 +467,8 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
           meta.ai.enabled ? (
             <p className="ai-status on" role="status">
               <Sparkles aria-hidden="true" />
-              <span><strong>AI madad chalu ({meta.ai.provider}).</strong> Alag tarah se kahi baat, doosri Indian bhashayein aur hisaab ke sawaal bhi samajh leta hai.</span>
+              <span><strong>AI madad chalu ({meta.ai.provider}).</strong> Alag tarah se kahi baat, doosri Indian bhashayein aur hisaab ke sawaal bhi samajh leta hai.
+                {meta.voice?.cloud && ' Awaaz Sarvam se: saaf recording, grahakon ke naam pehchanna, aur asli Hindi awaaz mein jawab. Jawab ke beech bhi bol sakte hain.'}</span>
             </p>
           ) : (
             <div className="ai-status off" role="status">
@@ -357,14 +482,7 @@ export default function Speak({ signedIn, meta, notify, refresh, go }: Shared) {
         )}
       </section>
 
-      {preview && (
-        <Understood
-          preview={preview}
-          onAnswer={(f, v) => { task.input('tapped'); answer(f, v); }}
-          onSave={(force) => { task.input('tapped'); save(force); }}
-          onCancel={() => { task.end('cancelled'); clear(); }}
-          onOpenDelivery={(d) => { clear(); go('delivery', { date: d }); }} today={meta.today} saving={saving} />
-      )}
+      {card}
     </div>
   );
 }

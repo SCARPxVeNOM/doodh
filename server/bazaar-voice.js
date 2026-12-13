@@ -8,6 +8,9 @@ import { todayIST } from './dates.js';
 import { parseFamily } from './family-voice.js';
 import { normalise, parseCommand, transliterate } from './parser.js';
 import { saveOnce } from './save-once.js';
+import { parseTrade } from './trade.js';
+import { parseDairyWide } from './briefing.js';
+import { parseAppCommand } from './app-voice.js';
 import { changeBy, heard, isBareUndo, milkDetails, namedIn, numberAt, parseBazaar, someone } from './voice-router.js';
 
 const LOCALITIES = JSON.parse(readFileSync(new URL('./localities.json', import.meta.url), 'utf8'));
@@ -69,7 +72,7 @@ function placeFrom(value, spoken) {
 
 // Runs before the family and khata voice routes, and passes on everything that is not for the Bazaar.
 // mayTrade is the one place a paid plan will be checked: posting, and seeing a number.
-export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null }) {
+export function createBazaarVoice({ store, identityStore, draftProofs, resolveDairy, now = Date.now, mayTrade = () => true, aiFor = () => null, push = null }) {
   const router = express.Router();
   const ownPosts = (member, test = () => true) => store.ownPosts(member).filter(test);
   const contact = (post) => {
@@ -115,8 +118,13 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
 
   const steps = {
     bazaar_info: (cmd) => tell(cmd, cmd.say),
-    bazaar_which: (cmd) => ask(cmd, 'book', cmd.past === 'sell' ? 'Grahak ko diya ya Bazaar mein?' : 'Yeh grahak ke khate ka hai ya Bazaar ka?',
-      [{ value: 'khata', label: 'Grahak ka khata' }, { value: 'bazaar', label: 'Bazaar' }]),
+    // "Gupta ko 8 litre bik gaya": a named business may be a month-end business entry too.
+    bazaar_which(cmd) {
+      const named = cmd.past && someone(words(cmd.text));
+      const question = cmd.past === 'sell' ? (named ? 'Grahak ko diya, Bazaar mein, ya vyapar ki entry?' : 'Grahak ko diya ya Bazaar mein?')
+        : named ? 'Yeh grahak ke khate ka hai, Bazaar ka, ya vyapar ki entry?' : 'Yeh grahak ke khate ka hai ya Bazaar ka?';
+      return ask(cmd, 'book', question, [{ value: 'khata', label: 'Grahak ka khata' }, { value: 'bazaar', label: 'Bazaar' }, ...(named ? [{ value: 'trade', label: 'Vyapar ki entry' }] : [])]);
+    },
     bazaar_leave: (cmd) => save(cmd, 'Aapki sab Bazaar posts band hongi, aur jagah aur number ki ijazat hat jayegi. Khata waisa hi rahega.'),
     bazaar_place: (cmd) => (cmd.placed ? tell(cmd, 'Aapki jagah badal gayi.') : askPlace(cmd)),
 
@@ -389,7 +397,8 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
       if (!cmd.on) { store.clearAlerts(member); return { message: 'Alert band kar diye.' }; }
       const wants = otherSide(cmd.direction);
       store.setAlert(member, { wants, milk: cmd.milk });
-      return { message: 'Alert chalu kar diya.', search: { direction: wants, milk: cmd.milk ?? null } };
+      // This phone has not said yes to notifications yet: the app offers it, for when the app is closed.
+      return { message: 'Alert chalu kar diya.', search: { direction: wants, milk: cmd.milk ?? null }, ...(push && !push.has(member) && { offerPush: true }) };
     },
     bazaar_pickup(cmd, member) {
       const { leftMl } = store.pickup(member, { postId: cmd.postId, version: cmd.version, ml: cmd.ml });
@@ -407,7 +416,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     bazaar_block(cmd, member) { store.block(member, store.posterOf(cmd.postId)); return { message: 'Block kar diya.' }; },
     bazaar_unblock(cmd, member) { store.unblock(member, cmd.business); return { message: 'Block hata diya.' }; },
     bazaar_report(cmd, member) { store.report(member, { postId: cmd.postId, text: cmd.text }); return { message: 'Shikayat likh li. Hum dekhenge.' }; },
-    bazaar_leave(_cmd, member) { store.leave(member); return { message: 'Bazaar chhod diya. Khata waisa hi hai.' }; },
+    bazaar_leave(_cmd, member) { store.leave(member); push?.forget(member.businessId); return { message: 'Bazaar chhod diya. Khata waisa hi hai.' }; },
   };
 
   const signed = (req, shown) => ({ ...shown, command: draftProofs.sign(shown.command, req.sessionToken) });
@@ -420,6 +429,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   function isNewInstruction(cmd, field, text, member) {
     if (words(text).length < 2) return false;
     if (parseFamily(text)) return true;
+    if (words(text).length > 3 && parseTrade(text, { customers: grahaks(member), today: todayIST() })) return true;
     if (field === 'book' && words(text).length <= 4 && said(text, /\b(?:bajar|mandi|market|grahak|kat[ae]|customer)\b/)) return false;
     if (field === 'place' && words(text).length <= 4 && placeFrom(null, text)) return false; // Prem Nagar, not Prem
     if (field === 'match' && (said(text, PHONE) || said(text, ABOUT) || words(text).length <= 2)) {
@@ -451,7 +461,7 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     return command && { ...command, operationId: randomUUID() };
   }
   // Hands the sentence to the khata's own voice routes, as if it had gone there first.
-  const toKhata = (req, text, next) => { req.url = '/api/parse'; req.body = { text }; next('router'); };
+  const toKhata = (req, text, next, book) => { req.url = '/api/parse'; req.body = { text, ...(book && { book }) }; next('router'); };
   const open = (req, res, next) => {
     if (!String(req.body?.command?.intent).startsWith('bazaar_')) return next('router');
     req.draft = draftProofs.open(req.body.command, req.sessionToken);
@@ -462,6 +472,9 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
   // A new sentence: the Bazaar's, or on to the khata. Only one the rules cannot read goes to the AI.
   async function begin(req, res, next, text) {
     const { member } = req;
+    // A business purchase or sale is the dairy's own record, not the Bazaar's.
+    if (text && (parseTrade(text, { customers: grahaks(member), today: todayIST() }) || parseDairyWide(text, { today: todayIST() })
+      || parseAppCommand(text, { customers: grahaks(member), today: todayIST(), privateMode: true }))) return toKhata(req, text, next);
     let command = understand(req, text);
     if (command && isException(text)) command = null; // "gaay ka doodh chhod kar": never gaay ka
     // "Agar doodh aaye to batana": the "agar" is the alert itself.
@@ -503,6 +516,16 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     res.json({ alert: alert && { ...signed(req, alert), quiet: hour >= 21 || hour < 5 } });
   });
 
+  // Notifications for a closed app. The phone sends its push subscription; the key is the server's public one.
+  router.get('/api/push/key', (req, res) => res.json({ key: push?.publicKey ?? null, on: Boolean(push?.has(req.member)) }));
+  router.post('/api/push/subscribe', (req, res) => {
+    if (!push) return res.status(404).json({ ok: false, error: 'Notification abhi chalu nahi hain.' });
+    const ok = push.subscribe(req.member, req.body?.subscription);
+    res.status(ok ? 200 : 400).json(ok ? { ok, message: 'App band ho tab bhi Bazaar ke alert phone par aayenge.' } : { ok, error: 'Notification chalu nahi ho paye.' });
+  });
+  router.post('/api/push/unsubscribe', (req, res) => res.json({ ok: Boolean(push?.unsubscribe(req.member, req.body?.endpoint)) }));
+  router.nextAlert = nextAlert;
+
   router.post('/api/parse', (req, res, next) => {
     begin(req, res, next, String(req.body?.text || '').trim().slice(0, 500)).catch(next);
   });
@@ -517,8 +540,10 @@ export function createBazaarVoice({ store, identityStore, draftProofs, resolveDa
     let shown = null;
     if (field === 'match') shown = aboutMatch(cmd, value, spoken, member);
     else if (field === 'book') {
-      const book = value ?? (said(spoken, /\b(?:bajar|mandi|market)\b/) ? 'bazaar' : said(spoken, /\b(?:grahak|kat[ae]|customer)/) ? 'khata' : null);
+      const book = value ?? (said(spoken, /\b(?:bajar|mandi|market)\b/) ? 'bazaar' : said(spoken, /\b(?:grahak|kat[ae]|customer)/) ? 'khata'
+        : said(spoken, /\b(?:v?[yi]apar|b[yi]apar|busines+|bijnes|danda|dande|karobar)\b/) ? 'trade' : null);
       if (book === 'khata') return toKhata(req, cmd.text, next);
+      if (book === 'trade') return toKhata(req, cmd.text, next, 'trade');
       if (book === 'bazaar') shown = preview({ ...cmd.then, unsure: cmd.unsure || cmd.then.unsure, operationId: cmd.operationId }, member);
     } else {
       const then = answers[field](cmd, { value, spoken, text, details: milkDetails(text, now()), member });

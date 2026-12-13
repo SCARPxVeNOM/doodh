@@ -9,12 +9,12 @@ import { createBazaarStore } from './bazaar.js';
 import { createBazaarVoice } from './bazaar-voice.js';
 import { parseBazaar } from './voice-router.js';
 import { createIdentityStore, dairyName } from './identity.js';
-import { createPhoneVerifier, createTestVerifier } from './phone-verifier.js';
+import { createMockVerifier, createPhoneVerifier, createTestVerifier } from './phone-verifier.js';
 import { createDraftProofs, createSessionRouter } from './session-http.js';
 import { fileURLToPath } from 'node:url';
 import { openDb, audit, getVersion, tx } from './db.js';
 import { todayIST, monthOf, monthEnd, eachDay, addDays, fmtMonth, fmtDate } from './dates.js';
-import { parseCommand, resolveSpoken, transliterate } from './parser.js';
+import { normalise, parseCommand, resolveSpoken, transliterate } from './parser.js';
 import { fmtRs, preview, applyAnswer, commit, undoSave, customerSummary, deliveryList, deliveryReadback, salesReport, salesReadback, isRealDate, pendingList, pendingReadback, billReadback, customersReport, customersReadback, listReport, businessFacts } from './actions.js';
 import { loadCustomerContext, statementFor, dayPlan, deliveredLitres } from './ledger.js';
 import { billLines, whatsappText, reminderText, waLink } from './bill.js';
@@ -23,7 +23,12 @@ import { seedDemo } from './seed.js';
 import { createRephraser } from './ai.js';
 import { askAi, isException, mayAnswer, mayMisread, needsAi } from './ai-help.js';
 import { finalizeBill } from './final-bill.js';
+import { parseTrade, tradeAnswer, tradeReport, tradeReportReadback, reportRows } from './trade.js';
 import { saveOnce } from './save-once.js';
+import { createPush, sweep } from './push.js';
+import { createVoice, isEcho, isWav, wavSeconds } from './voice.js';
+import { parseAppCommand } from './app-voice.js';
+import { briefing, closeMonth, closeMonthDraft, helpReadback, HELP_LINES, parseDairyWide } from './briefing.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -47,7 +52,7 @@ export function taskSummary(rows) {
   };
 }
 
-export function createApp(db, { rephrase = createRephraser(), demoTools = false, privateMember = null, draftProofs } = {}) {
+export function createApp(db, { rephrase = createRephraser(), voice = createVoice(), demoTools = false, privateMember = null, draftProofs } = {}) {
   const app = express();
   app.set('trust proxy', true); // behind the demo host's proxy, links must keep https
   app.use(express.json({ limit: '100kb' }));
@@ -80,8 +85,38 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
   }
   app.get('/api/meta', (_req, res) => res.json({
     today: today(), version: getVersion(db), demoTools,
+    customers: db.prepare('SELECT COUNT(*) n FROM customers WHERE active=1').get().n, // 0: the first screen says how to add one
     business: business(),
     ai: { enabled: Boolean(rephrase), provider: rephrase?.provider ?? null, model: rephrase?.model ?? null, ...(rephrase?.today?.() || {}) },
+    // Sarvam speech in and out. Off: the phone's own browser speech, as before.
+    voice: { cloud: Boolean(voice), ...(voice ? voice.model : {}) },
+  }));
+
+  /* ---- Speech in and out ---- */
+
+  // The phone's cleaned, trimmed 16 kHz WAV. The customers' names help the recogniser spell them.
+  app.post('/api/stt', express.raw({ type: ['audio/wav', 'audio/x-wav', 'audio/wave'], limit: '2mb' }), wrap(async (req, res) => {
+    if (!voice) return res.status(503).json({ error: 'Awaaz pehchanne ki service band hai.', fallback: true });
+    if (!isWav(req.body)) return res.status(400).json({ error: 'Awaaz sahi format mein nahi aayi.' });
+    const secs = wavSeconds(req.body);
+    if (secs < 0.25 || secs > 29) return res.status(400).json({ error: secs < 0.25 ? 'Kuch sunai nahi diya.' : 'Itni lambi baat ek saath nahi. Chhota karke boliye.' });
+    const lang = String(req.get('x-speech-lang') || 'hi-IN').slice(0, 8);
+    const out = await voice.transcribe(req.body, { lang, names: customersLite().map((c) => c.name) });
+    if (out.status !== 'ok') return res.status(503).json({ error: out.status === 'limit' ? 'Aaj ki awaaz ki seema poori ho gayi.' : 'Awaaz pehchanne ki service se jud nahi paaye.', fallback: true });
+    // Recorded while the app was talking: if it is only the app's own words, say so and act on nothing.
+    let saying = '';
+    try { saying = decodeURIComponent(String(req.get('x-echo-of') || '')).slice(0, 600); } catch { /* not ours */ }
+    if (saying && isEcho(out.text, saying, (t) => normalise(t).sk)) return res.json({ text: '', echo: true, ms: out.ms });
+    res.set('x-stt-ms', String(out.ms)).json({ text: out.text, language: out.language, ms: out.ms });
+  }));
+
+  // The read-back in a natural Hindi voice. 204: speak it with the phone's own voice.
+  app.post('/api/tts', wrap(async (req, res) => {
+    const text = String(req.body?.text || '').trim().slice(0, 1200);
+    if (!voice || !text) return res.status(204).end();
+    const audio = await voice.speak(text);
+    if (!audio) return res.status(204).end();
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' }).send(audio);
   }));
   app.get('/api/version', (_req, res) => res.json({ version: getVersion(db) }));
 
@@ -93,6 +128,21 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     const customers = customersLite();
     const bazaarNeedsLogin = () => res.json({ command: { text, intent: 'bazaar_info', missing: [], customer: null }, readback: 'Bazaar ke liye login kijiye.',
         questions: [], ready: false, readOnly: true, warnings: [], conflicts: [] });
+    // A business purchase or sale ("Gupta Dairy se 200 litre kharida, 48 rupaye"): its own book, before the Bazaar.
+    const trade = parseTrade(text, { customers, today: today(), force: req.body.book === 'trade' });
+    if (trade) {
+      trade.operationId = randomUUID();
+      return res.json(withReadOnlyData(preview(db, trade, customers, today(), { actor: actor(req) }), req));
+    }
+    // The whole dairy at once: the morning summary, what can be said, closing the month.
+    const wide = parseDairyWide(text, { today: today() });
+    if (wide) { wide.operationId = randomUUID(); return res.json(withReadOnlyData(dairyWide(wide), req)); }
+    // The app itself: pages, settings, sign-out, the two resets. The phone carries it out.
+    const appCmd = parseAppCommand(text, { customers, today: today(), demoTools, privateMode: Boolean(privateMember) });
+    if (appCmd) {
+      appCmd.operationId = randomUUID();
+      return res.json(withReadOnlyData({ command: appCmd, readback: appCmd.say, questions: [], ready: Boolean(appCmd.save), readOnly: !appCmd.save, warnings: [], conflicts: [] }, req));
+    }
     if (!privateMember && parseBazaar(text, { customers, now: Date.now() })) return bazaarNeedsLogin();
     let cmd = parseCommand(text, { customers, today: today() });
     // Not understood, no clear customer, or a word the rules skip ("agar", "lekin"): ask the AI, if a key
@@ -127,6 +177,11 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     if (!command || typeof command !== 'object' || typeof field !== 'string') return res.status(400).json({ error: 'Pehle instruction boliye.' });
     const customers = customersLite();
     const opts = { actor: actor(req) };
+    if (command.intent === 'add_trade') {
+      const next = command.missing?.includes(field) ? tradeAnswer(command, field, value, spoken, today()) : command;
+      const shown = withReadOnlyData(preview(db, next || command, customers, today(), opts), req);
+      return res.json(next ? shown : { ...shown, unresolved: String(spoken ?? value ?? '') });
+    }
     if (spoken != null) {
       const q = (preview(db, command, customers, today(), opts).questions || []).find((x) => x.field === field);
       value = transliterateName(field, spoken, () => resolveSpoken(field, spoken, { customers, today: today(), options: q?.options || [] }));
@@ -138,6 +193,29 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
 
   app.post('/api/commit', wrap((req, res) => {
     const { command, force } = req.body;
+    // "Ginti saaf karo", "demo data reset karo": after "haan", the same as their buttons.
+    if (command?.intent === 'app_nav') {
+      if (command.action === 'reset_counts' && demoTools) {
+        tx(db, () => db.exec("DELETE FROM tasks; DELETE FROM sqlite_sequence WHERE name = 'tasks';"));
+        return res.json({ ok: true, message: 'Testing ki ginti saaf ho gayi.' });
+      }
+      if (command.action === 'demo_reset' && demoTools) {
+        seedDemo(db, today(), { reset: true, actor: actor(req) });
+        return res.json({ ok: true, message: 'Demo data naya ho gaya.' });
+      }
+      return res.status(400).json({ ok: false, error: 'Is kaam ko save nahi kar sakte.' });
+    }
+    // "Mahina band karo": every bill at once, then straight on to sending the receipts.
+    if (command?.intent === 'close_month') {
+      const out = closeMonth(db, command, { actor: actor(req), today: today(), tx });
+      if (out.stale) {
+        const fresh = dairyWide(command); // read again, with the new figures
+        return res.status(409).json({ ...out, preview: withReadOnlyData({ ...fresh, readback: `${out.error} ${fresh.readback}` }, req) });
+      }
+      if (!out.ok) return res.status(400).json(out);
+      const bills = { text: '', intent: 'bill_all', month: out.month, missing: [], customer: null, candidates: [] };
+      return res.json({ ...out, next: withReadOnlyData(preview(db, bills, customersLite(), today(), { actor: actor(req) }), req) });
+    }
     const save = () => commit(db, command, actor(req), { force: !!force, today: today() });
     // Finalizing has its own retry rule: it reads the bill again and refuses one that changed.
     const out = command?.intent === 'finalize_bill' ? save() : saveOnce(db, command, save);
@@ -148,6 +226,20 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
     }
     res.status(out.ok ? 200 : out.invalid ? 400 : 409).json(out);
   }));
+
+  function dairyWide(cmd) {
+    const card = (more) => ({ command: cmd, questions: [], ready: false, readOnly: true, warnings: [], conflicts: [], ...more });
+    if (cmd.intent === 'query_help') return card({ readback: helpReadback(), found: HELP_LINES.map(([name, value], id) => ({ id, name, value: `“${value}”` })) });
+    if (cmd.intent === 'query_briefing') {
+      const b = briefing(db, today(), { deliveryList, deliveryReadback, pendingList });
+      return card({ readback: b.readback, found: b.lines.map(([name, value], id) => ({ id, name, value })) });
+    }
+    const draft = closeMonthDraft(db, cmd.month, today());
+    if (draft.error) return card({ readback: draft.error });
+    const t = draft.totals;
+    return card({ command: { ...cmd, tokens: draft.tokens }, readback: draft.readback, ready: true, readOnly: false,
+      details: [['Mahina', fmtMonth(cmd.month)], ['Grahak', String(t.customers)], ['Doodh', `${t.litres} litre`], ['Kul', fmtRs(t.charges)], ['Payment aaye', fmtRs(t.paid)], ['Baaki', fmtRs(t.due)]] });
+  }
 
   // Bills, "who owes" and "how much milk goes out" are read-only: answer them straight away.
   function withReadOnlyData(p, req) {
@@ -176,6 +268,12 @@ export function createApp(db, { rephrase = createRephraser(), demoTools = false,
       p.readback = customersReadback(p.customers, { slot: cmd.slot, filter: cmd.filter, names: cmd.names });
     }
     // "Kis kis ka rate 60 se zyada hai", "sabse purana grahak kaun hai": worked out here, no AI.
+    // "Is mahine vyapar ka hisaab": business sales and purchases, apart from the households.
+    if (cmd.intent === 'query_trades') {
+      p.trades = tradeReport(db, { from: cmd.from, to: cmd.to, direction: cmd.direction });
+      p.found = reportRows(p.trades);
+      p.readback = tradeReportReadback(p.trades, cmd.period);
+    }
     if (cmd.intent === 'query_list') {
       const r = listReport(db, cmd, today());
       p.found = r.rows;
@@ -485,7 +583,7 @@ function transliterateName(field, spoken, resolve) {
 
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return { text: s }; } };
 
-export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, secureCookies = true, rephrase, now }) {
+export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, receiptShares, bazaar, push = null, secureCookies = true, rephrase, now }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit:'100kb'}));
@@ -501,7 +599,11 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
     return helpers.get(db);
   };
   const draftProofs = createDraftProofs();
-  if (bazaar) app.use(createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor }));
+  if (bazaar) {
+    const voice = createBazaarVoice({ store: bazaar, identityStore, draftProofs, resolveDairy, now, aiFor, push });
+    app.locals.nextAlert = voice.nextAlert; // the background sweep asks the same question the open app does
+    app.use(voice);
+  }
   app.use(createFamilyVoice({ identityStore, draftProofs, resolveDairy }));
   app.use((req, res, next) => {
     if (!/^\/api(?:\/|$)/i.test(req.path)) return next();
@@ -520,22 +622,31 @@ export function createPrivateApp({ identityStore, resolveDairy, phoneVerifier, r
 }
 
 async function startPrivateServer() {
-  const testCode = process.env.TEST_SMS_CODE;
-  const phoneVerifier = testCode ? createTestVerifier(process.env) : createPhoneVerifier();
+  // A fixed test code, or a pretend SMS: both only on this computer.
+  const mock = process.env.MOCK_SMS === 'true';
+  const testCode = process.env.TEST_SMS_CODE || mock;
+  const phoneVerifier = mock ? createMockVerifier(process.env) : process.env.TEST_SMS_CODE ? createTestVerifier(process.env) : createPhoneVerifier();
   const root = path.resolve(process.env.PRIVATE_DATA_DIR || './data/private');
   mkdirSync(root, {recursive:true});
   const central = new DatabaseSync(path.join(root,'identity.sqlite'));
   const resolver = createBusinessDbResolver(path.join(root,'businesses'));
   const market = new DatabaseSync(path.join(root,'bazaar.sqlite'));
   const {createReceiptShares} = await import('./receipt-shares.js');
+  const identityStore = createIdentityStore(central);
+  const bazaar = createBazaarStore(market);
+  const push = createPush(market);
   const app = createPrivateApp({
-    identityStore:createIdentityStore(central), resolveDairy:id => resolver.resolve(id),
-    phoneVerifier, receiptShares:createReceiptShares(central), bazaar:createBazaarStore(market), secureCookies: !testCode,
+    identityStore, resolveDairy:id => resolver.resolve(id),
+    phoneVerifier, receiptShares:createReceiptShares(central), bazaar, push, secureCookies: !testCode,
   });
+  // Once a minute: alerts for phones whose app is closed. Each is told once, open app or not.
+  const still = (accountId, businessId) => Boolean(identityStore.phoneOf(accountId, businessId));
+  const sweeper = setInterval(() => { sweep({ push, nextAlert: app.locals.nextAlert, still }).catch((e) => console.error('push sweep', e)); }, 60_000);
+  sweeper.unref();
   const server = app.listen(PORT, testCode ? '127.0.0.1' : '0.0.0.0', () => {
-    console.log('Private dairy service listening on port ' + PORT + (testCode ? ' (test SMS code, this computer only)' : ''));
+    console.log('Private dairy service listening on port ' + PORT + (mock ? ' (mock SMS: codes appear in the app and here, this computer only)' : testCode ? ' (test SMS code, this computer only)' : ''));
   });
-  const shutdown = () => server.close(() => { resolver.close(); market.close(); central.close(); });
+  const shutdown = () => { clearInterval(sweeper); server.close(() => { resolver.close(); market.close(); central.close(); }); };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
 }

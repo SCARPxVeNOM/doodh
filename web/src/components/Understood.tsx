@@ -38,6 +38,12 @@ export const KIND: Record<Intent, { label: string; icon: typeof Mic }> = {
   query_customers: { label: 'Grahakon ki list', icon: Users },
   query_list: { label: 'Grahakon mein se', icon: Users },
   ask_ai: { label: 'AI ka jawab', icon: Sparkles },
+  add_trade: { label: 'Vyapar ki entry', icon: Store },
+  query_trades: { label: 'Vyapar ka hisaab', icon: Store },
+  query_briefing: { label: 'Aaj ka haal', icon: Sunrise },
+  query_help: { label: 'Aap kya bol sakte hain', icon: HelpCircle },
+  close_month: { label: 'Mahina band', icon: ReceiptText },
+  app_nav: { label: 'App', icon: Mic },
   family_add: { label: 'Parivaar mein jodna', icon: UserPlus },
   family_remove: { label: 'App se hatana', icon: UserMinus },
   family_logout: { label: 'Sab phone se logout', icon: LogOut },
@@ -220,8 +226,14 @@ export function Understood({ preview: p, onAnswer, onSave, onCancel, onOpenDeliv
             ))}
         </ul>
       )}
-      {c.intent === 'query_list' && p.found && p.found.length > 0 && (
-        <ul className="dues sales" aria-label="Grahak">
+      {c.intent === 'query_trades' && p.trades && (p.trades.sale.entries > 0 || p.trades.purchase.entries > 0) && (
+        <ul className="dues sales" aria-label="Vyapar">
+          <li><strong>Becha</strong><span className="num">{p.trades.sale.qty} L</span><span className="num">{rs(p.trades.sale.amount)}</span></li>
+          <li><strong>Kharida</strong><span className="num">{p.trades.purchase.qty} L</span><span className="num">{rs(p.trades.purchase.amount)}</span></li>
+        </ul>
+      )}
+      {['query_list', 'query_trades', 'query_briefing', 'query_help'].includes(c.intent) && p.found && p.found.length > 0 && (
+        <ul className="dues sales" aria-label={c.intent === 'query_trades' ? 'Vyapar ki entries' : 'Grahak'}>
           {p.found.map((r) => (
             <li key={r.id}>
               <strong>{r.name}</strong>

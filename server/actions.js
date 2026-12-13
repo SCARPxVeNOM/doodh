@@ -4,6 +4,7 @@
 import { audit, tx } from './db.js';
 import { finalBillDraft, finalizeBill } from './final-bill.js';
 import { addDays, dateRange, eachDay, fmtDate, fmtDates, fmtMonth, fmtSpan, monthOf, parseISO, prevMonth, toISO } from './dates.js';
+import { tradeQuestions, tradeReadback, tradeDetails, validateTrade } from './trade.js';
 import { loadCustomerContext, dayPlan, deliveredLitres, compensationChargeForRange, compensationEligible, computeLedger, rateOn } from './ledger.js';
 
 export const fmtQty = (q) => {
@@ -17,6 +18,7 @@ const slotHi = (s) => (s === 'evening' ? 'shaam' : 'subah');
 /* ---------------- Questions for missing details ---------------- */
 
 export function questions(cmd, customers, today) {
+  if (cmd.intent === 'add_trade') return tradeQuestions(cmd, today);
   const qs = [];
   for (const f of cmd.missing) {
     if (f === 'customer') {
@@ -97,8 +99,8 @@ function resumeTargets(db, cmd) {
 /* ---------------- Records a voice edit touches ---------------- */
 
 // Every save notes what it created ("undo") and what it cancelled ("restore"), so it can be taken back later.
-const TABLES = ['events', 'payments', 'schedules', 'rates'];
-const emptySet = () => ({ events: [], payments: [], schedules: [], rates: [], customers: [] });
+const TABLES = ['events', 'payments', 'schedules', 'rates', 'trades'];
+const emptySet = () => ({ events: [], payments: [], schedules: [], rates: [], trades: [], customers: [] });
 const setSize = (set) => (set ? Object.values(set).reduce((n, ids) => n + (ids?.length || 0), 0) : 0);
 const parseDetail = (row) => { try { return JSON.parse(row.detail || '{}') || {}; } catch { return {}; } };
 const ordinal = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
@@ -143,6 +145,10 @@ export function describeSet(db, set) {
   }
   for (const id of set.rates || []) { const r = db.prepare('SELECT * FROM rates WHERE id=?').get(id); if (r) lines.push(`${fmtDate(r.effective_from)} se rate ${fmtRs(r.rate)}/litre`); }
   for (const id of set.customers || []) { const r = db.prepare('SELECT name FROM customers WHERE id=?').get(id); if (r) lines.push(`naya grahak ${r.name}`); }
+  for (const id of set.trades || []) {
+    const r = db.prepare('SELECT * FROM trades WHERE id=?').get(id);
+    if (r) lines.push(`vyapar ki entry: ${r.party} ${r.direction === 'purchase' ? 'se' : 'ko'} ${r.qty} litre, ${fmtRs(r.amount)}`);
+  }
   return lines;
 }
 
@@ -282,6 +288,8 @@ export function readback(cmd) {
     case 'payment': return `${who} se ${cmd.amount != null ? fmtRs(cmd.amount) : 'payment'}${cmd.mode === 'upi' ? ' UPI' : cmd.mode === 'cash' ? ' cash' : ''} mila, ${fmtDate(cmd.date)} ko.${cmd.full && cmd.amount != null ? ' Poora baaki chuk gaya, hisaab clear.' : ''}`;
     case 'query_customers': return 'Grahakon ki list dekh rahe hain.';
     case 'query_list': return 'Grahakon ki list mein dekh rahe hain.';
+    case 'add_trade': return tradeReadback(cmd);
+    case 'query_trades': return 'Vyapar ka hisaab dekh rahe hain.';
     case 'ask_ai': return cmd.answer || '';
     case 'add_customer': {
       const parts = [cmd.qty ? `roz ${fmtQty(cmd.qty)}${cmd.slot ? ` ${slotHi(cmd.slot)}` : ''}` : cmd.slot ? slotHi(cmd.slot) : null,
@@ -385,7 +393,7 @@ function checks(db, cmd, today) {
 }
 
 // Answers to questions: shown and spoken straight away, nothing to save.
-export const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'ask_ai']);
+export const READ_ONLY = new Set(['bill', 'bill_all', 'query_pending', 'query_delivery', 'query_customer', 'query_customers', 'query_list', 'query_trades', 'ask_ai']);
 
 export const CAUTION = 'Dhyan dijiye, poori baat samajh nahi aayi. Sirf itna likha jayega: ';
 
@@ -433,6 +441,11 @@ function previewOf(db, cmd, customers, today, opts = {}) {
     return info(cmd.due < -0.5 ? `${name} ka hisaab pehle se clear hai, ${fmtRs(-cmd.due)} advance jama hai.` : `${name} ka hisaab pehle se clear hai, kuch baaki nahi.`);
   }
   const { warnings, conflicts } = ready ? checks(db, cmd, today) : { warnings: [], conflicts: [] };
+  if (cmd.intent === 'add_trade') {
+    const same = ready && db.prepare("SELECT 1 FROM trades WHERE status='confirmed' AND date=? AND direction=? AND lower(party)=lower(?) AND qty=? AND amount=?").get(cmd.date, cmd.direction, cmd.party, cmd.qty, cmd.amount);
+    if (same) warnings.push('Aisi hi entry is tareekh ko pehle se likhi hai.');
+    return { command: cmd, readback: ready ? readback(cmd) : qs[0]?.question || readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: false, details: tradeDetails(cmd) };
+  }
   return { command: cmd, readback: readback(cmd), questions: qs, ready, warnings, conflicts, readOnly: READ_ONLY.has(cmd.intent) };
 }
 
@@ -562,7 +575,7 @@ function stopPlan(db, cmd) {
 
 export const isRealDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && toISO(parseISO(s)) === s;
 const SAVEABLE = new Set(['skip', 'extra', 'temp_qty', 'ongoing_qty', 'slot_change', 'ongoing_slot', 'rate', 'not_received', 'payment', 'add_customer', 'resume',
-  'cancel', 'undo_last', 'fix_payment', 'stop', 'restart', 'update_customer']);
+  'cancel', 'undo_last', 'fix_payment', 'stop', 'restart', 'update_customer', 'add_trade']);
 const PER_DAY = new Set(['skip', 'extra', 'temp_qty', 'slot_change', 'not_received']);
 // Saves that change earlier records: the family log says what was done, in the past tense.
 const EDITS = new Set(['cancel', 'fix_payment', 'stop', 'restart', 'update_customer']);
@@ -588,6 +601,13 @@ export function validate(db, cmd, today, actor = null) {
   const slotOk = (v) => v === 'morning' || v === 'evening';
   const QTY = 'Doodh ki matra sahi nahi hai (0.05 se 100 litre).';
 
+  if (cmd.intent === 'add_trade') {
+    const wrong = validateTrade(cmd, today);
+    if (wrong) return wrong;
+    cmd.text = typeof cmd.text === 'string' ? cmd.text.slice(0, 600) : null;
+    cmd.aiText = typeof cmd.aiText === 'string' ? cmd.aiText.slice(0, 200) : undefined;
+    return null;
+  }
   if (cmd.intent !== 'add_customer' && !(cmd.intent === 'rate' && cmd.all)) {
     const id = Number(cmd.customer?.id);
     const row = Number.isInteger(id) ? db.prepare('SELECT id, name FROM customers WHERE id=? AND active=1').get(id) : null;
@@ -830,6 +850,13 @@ export function commit(db, cmd, actor, { force = false, today }) {
           if (prev && (prev.qty !== qty)) addSchedule(cid, qty, plan.slot, cmd.from);
         } else addSchedule(cid, qty, plan.slot, cmd.from);
         message = `${cmd.customer.name}: ${fmtDate(cmd.from)} se phir roz ${fmtQty(qty)} ${slotHi(plan.slot)}.`;
+        break;
+      }
+      case 'add_trade': {
+        made.trades.push(id(db.prepare('INSERT INTO trades (date, direction, party, qty, rate, amount, source_text, recorded_by) VALUES (?,?,?,?,?,?,?,?)')
+          .run(cmd.date, cmd.direction, cmd.party, cmd.qty, cmd.rate, cmd.amount, src, actor)));
+        message = `Vyapar ki entry likh di: ${cmd.party}, ${cmd.qty} litre, ${fmtRs(cmd.amount)}.`;
+        logCustomer = null;
         break;
       }
       case 'update_customer': {
