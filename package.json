@@ -19,7 +19,8 @@
     "ai:compare": "node --env-file-if-exists=.env scripts/ai-compare.js",
     "sarvam:check": "node --env-file-if-exists=.env scripts/sarvam-check.js",
     "voice:check": "node --env-file-if-exists=.env scripts/voice-check.js",
-    "agents:check": "node --env-file-if-exists=.env scripts/agents-check.js"
+    "agents:check": "node --env-file-if-exists=.env scripts/agents-check.js",
+    "bazaar:demo": "node --env-file-if-exists=.env scripts/bazaar-demo.js"
   },
   "dependencies": {
     "express": "^4.22.3",
