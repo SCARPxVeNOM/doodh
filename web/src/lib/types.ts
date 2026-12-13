@@ -2,12 +2,12 @@ export type Slot = 'morning' | 'evening';
 
 export type Intent =
   | 'skip' | 'extra' | 'temp_qty' | 'ongoing_qty' | 'qty_change' | 'slot_change' | 'ongoing_slot'
-  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown'
+  | 'rate' | 'not_received' | 'payment' | 'add_customer' | 'bill' | 'bill_all' | 'query_pending' | 'query_delivery' | 'resume' | 'unknown' | 'agent_ask' | 'agent_chat'
   | 'cancel' | 'undo_last' | 'fix_payment' | 'stop' | 'restart' | 'update_customer' | 'query_customer'
-  | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill'
+  | 'query_customers' | 'query_list' | 'ask_ai' | 'finalize_bill' | 'add_trade' | 'query_trades' | 'query_briefing' | 'query_help' | 'close_month' | 'app_nav' | 'add_vendor' | 'vendor_payment' | 'query_vendor' | 'query_vendors'
   | 'family_add' | 'family_remove' | 'family_logout'
   | 'bazaar_info' | 'bazaar_which' | 'bazaar_post' | 'bazaar_find' | 'bazaar_pickup' | 'bazaar_undo' | 'bazaar_balance' | 'bazaar_hold'
-  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave' | 'bazaar_alert';
+  | 'bazaar_edit' | 'bazaar_place' | 'bazaar_block' | 'bazaar_unblock' | 'bazaar_report' | 'bazaar_leave' | 'bazaar_alert' | 'bazaar_deal';
 
 export interface Command {
   text?: string;
@@ -122,6 +122,11 @@ export interface Preview {
   warnings: string[];
   conflicts: Conflict[];
   unresolved?: string;
+  /** The words heard, when Sathi wrote them as a fuller instruction (agentLine). */
+  heard?: string;
+  agentLine?: string;
+  /** The language the server's words are in, when it is not Hinglish. */
+  lang?: string;
   bill?: Bill;
   bills?: MonthBills;
   pending?: PendingRow[];
@@ -130,9 +135,16 @@ export interface Preview {
   sales?: SalesReport;
   /** query_list: the customers a question picked out, with the figure it was about. */
   found?: { id: number; name: string; value: string }[];
+  /** query_trades: business sales and purchases for the stretch, apart from households. */
+  trades?: TradeReport;
   /** Only when the intent is still unknown: why the AI backup did not help. */
   aiStatus?: 'off' | 'unavailable' | 'not-understood';
 }
+
+export interface TradeSide { qty: number; amount: number; entries: number; parties: { name: string; qty: number; amount: number }[] }
+export interface TradeReport { from: string; to: string; sale: TradeSide; purchase: TradeSide; entries: { id: number; date: string; direction: 'sale' | 'purchase'; party: string; qty: number; rate: number; amount: number }[] }
+
+export interface VendorRow { id: number; name: string; phone: string | null; sold: number; bought: number; received: number; paid: number; soldL: number; boughtL: number; net: number; last: string | null }
 
 export interface SalesRow { id: number; name: string; litres: number; amount: number; days: number; offDays: number; received: number }
 export interface SalesReport { from: string; to: string; rows: SalesRow[]; litres: number; amount: number; received: number }
@@ -144,6 +156,8 @@ export interface CommitResult {
   next?: Preview;
   /** The save's entry in the family log: "Wapas lo" takes back exactly what it did. */
   undo?: { audit?: number; events: number[]; payments: number[] };
+  /** Bazaar alerts just turned on, and this phone has no notifications yet: offer them. */
+  offerPush?: boolean;
 }
 
 export interface CalendarDay {
@@ -200,7 +214,7 @@ export interface Summary {
 }
 
 export interface AiInfo { enabled: boolean; provider: string | null; model: string | null }
-export interface Meta { today: string; version: number; business: string; demoTools: boolean; ai?: AiInfo }
+export interface Meta { today: string; version: number; customers?: number; business: string; demoTools: boolean; ai?: AiInfo; voice?: { cloud: boolean; stt?: string; tts?: string; speaker?: string }; agents?: { enabled: boolean; model: string | null }; languages?: string[] }
 
 export interface TaskRow {
   id: number; at: string; actor?: string; intent: Intent; outcome: 'saved' | 'answered' | 'cancelled';

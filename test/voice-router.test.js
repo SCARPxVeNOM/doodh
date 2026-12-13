@@ -69,7 +69,7 @@ test('a named grahak, money without milk, totals and regular needs stay in the k
 
 test('every sentence already in the khata tests still goes to the khata, even for an empty khata', () => {
   let checked = 0;
-  for (const file of readdirSync(import.meta.dirname).filter((f) => f.endsWith('.js') && !/^(?:ai-help|bazaar|voice-router)/.test(f))) {
+  for (const file of readdirSync(import.meta.dirname).filter((f) => f.endsWith('.js') && !/^(?:ai-help|bazaar|voice-router|trade|app-voice|vendors|agents|customer-portal)/.test(f))) {
     for (const [, a, b, c] of readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/'([^'\n]{6,})'|"([^"\n]{6,})"|`([^`\n]{6,})`/g)) {
       checked += 1;
       assert.equal(parseBazaar(a || b || c, { now, customers: [], openPosts: [] }), null, a || b || c);

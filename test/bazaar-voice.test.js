@@ -11,7 +11,7 @@ const HOUR = 3600_000;
 const start = Date.parse('2026-12-14T04:30:00Z'); // Monday, 10 in the morning in India
 const phones = { asha: '+919876543210', bina: '+919876543211', chetan: '+919876543212', suresh: '+919876543213', dev: '+919876543214', esha: '+919876543215' };
 
-async function setup(t, { joined = true, rephrase = null } = {}) {
+async function setup(t, { joined = true, rephrase = null, push: makePush = null } = {}) {
   const previous = process.env.DEMO_TODAY;
   process.env.DEMO_TODAY = '2026-12-14';
   let time = start;
@@ -21,8 +21,9 @@ async function setup(t, { joined = true, rephrase = null } = {}) {
   const books = new Map();
   const identityStore = createIdentityStore(central, { now });
   const bazaar = createBazaarStore(market, { now });
+  const push = makePush && makePush(market, now);
   const app = createPrivateApp({
-    identityStore, bazaar, now, rephrase, secureCookies: false, phoneVerifier: {},
+    identityStore, bazaar, push, now, rephrase, secureCookies: false, phoneVerifier: {},
     resolveDairy(id) { if (!books.has(id)) books.set(id, openDb(':memory:')); return books.get(id); },
   });
   const server = app.listen(0, '127.0.0.1');
@@ -57,7 +58,7 @@ async function setup(t, { joined = true, rephrase = null } = {}) {
   const owner = (key, name, shopName, place) => person(identityStore.signInVerifiedOwner(phones[key], { name, locality: 'Dehradun', shopName }), place);
   const asha = owner('asha', 'Asha', 'Asha Dairy', { lat: 30.28, lng: 78 });
   const bina = owner('bina', 'Bina', 'Bina Chai', { lat: 30.298, lng: 78 });
-  return { asha, bina, owner, person, identityStore, bazaar, book: (who) => books.get(who.member.businessId), wait(ms) { time += ms; }, now };
+  return { app, push, asha, bina, owner, person, identityStore, bazaar, book: (who) => books.get(who.member.businessId), wait(ms) { time += ms; }, now };
 }
 
 test('first use: location, consent, then the original instruction goes on', async (t) => {
@@ -93,6 +94,7 @@ test('without consent a person can search but not post', async (t) => {
 test('post, find, call: the buyer hears the offer and gets the number only when asked', async (t) => {
   const { asha, bina } = await setup(t);
   await asha.say('20 litre gaay ka doodh bechna hai kal subah aath baje tak 60 rupaye litre chhe fat');
+  await asha.say('nahi'); // Sathi need not bargain: she talks to buyers herself
   await asha.yes();
   await bina.say('कल सुबह आठ बजे तक 15 लीटर दूध चाहिए');
   const posted = await bina.yes();
@@ -207,7 +209,8 @@ test('milk given with no name: khata without a post, a question with one, and th
   assert.equal((await asha.say('grahak ko')).command.intent.startsWith('bazaar'), false);
   await asha.fresh('das litre diya');
   assert.match((await asha.say('bazaar mein')).readback, /10 litre bik gaya/);
-  assert.equal((await asha.fresh('Ramesh ko 8 litre bik gaya')).questions[0].question, 'Grahak ko diya ya Bazaar mein?');
+  // A name the khata does not know may be a business, so the business book is offered too.
+  assert.equal((await asha.fresh('Ramesh ko 8 litre bik gaya')).questions[0].question, 'Grahak ko diya, Bazaar mein, ya vyapar ki entry?');
   assert.equal((await asha.fresh('Ramu ko 8 litre diya')).command.customer.name, 'Ramu');
 });
 
@@ -369,7 +372,7 @@ test('"do sau" is two hundred litres, for a post and for a sale', async (t) => {
 
 test('"badha do" and "kam karo" change the post by that much, and the rate stays a rate', async (t) => {
   const { asha } = await setup(t);
-  await asha.say('30 litre doodh bechna hai kal tak 60 rupaye'); await asha.yes();
+  await asha.say('30 litre doodh bechna hai kal tak 60 rupaye'); await asha.say('nahi'); await asha.yes();
   assert.match((await asha.fresh('meri post mein 5 litre badha do')).readback, /ab 35 litre/);
   assert.match((await asha.fresh('meri post mein 5 litre kam karo')).readback, /ab 25 litre/);
   assert.match((await asha.fresh('meri post ka rate 5 rupaye kam karo')).readback, /ab 30 litre.*₹55/);
@@ -599,4 +602,172 @@ test('leaving the Bazaar also ends alerts', async (t) => {
   bazaar.setPlace(bina.member, { lat: 30.298, lng: 78 });
   sells(bazaar, asha, 9, now());
   assert.equal(await alertFor(bina), null);
+});
+
+test('a business purchase or sale goes to the dairy\'s own business book, never the Bazaar or a grahak', async (t) => {
+  const { asha, bazaar, book } = await setup(t);
+  let card = await asha.fresh('Gupta Dairy se 200 litre doodh kharida, 48 rupaye');
+  assert.equal(card.command.intent, 'add_trade');
+  assert.match(card.readback, /Gupta Dairy se 200 litre doodh kharida, ₹48 litre, kul ₹9,600/);
+  assert.equal((await asha.yes()).ok, true);
+  // A sale with a name and no price: the app asks which book, and the business book is one choice.
+  card = await asha.fresh('Bina Chai ko 8 litre bik gaya');
+  assert.equal(card.command.intent, 'bazaar_which');
+  assert.ok(card.questions[0].options.some((o) => o.value === 'trade'));
+  card = await asha.say('vyapar ki entry');
+  assert.equal(card.command.intent, 'add_trade');
+  assert.equal(card.questions[0].field, 'rate');
+  card = await asha.say('55 rupaye litre');
+  assert.equal(card.ready, true);
+  assert.equal((await asha.yes()).ok, true);
+  const rows = book(asha).prepare("SELECT party, direction, amount FROM trades WHERE status='confirmed' ORDER BY id").all().map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ party: 'Gupta Dairy', direction: 'purchase', amount: 9600 }, { party: 'Bina Chai', direction: 'sale', amount: 440 }]);
+  assert.equal(bazaar.ownPosts(asha.member).length, 0);
+  card = await asha.fresh('is mahine vyapar ka hisaab batao');
+  assert.equal(card.command.intent, 'query_trades');
+  assert.match(card.readback, /8 litre becha, ₹440/);
+});
+
+test('closed app: a matching post is pushed once, to phones still in the business, and the open app does not repeat it', async (t) => {
+  const { createECDH, hkdfSync, createDecipheriv, randomBytes } = await import('node:crypto');
+  const { createPush, sweep } = await import('../server/push.js');
+  const sent = [];
+  let reply = 201;
+  const fakeFetch = async (url, init) => { sent.push({ url, init }); return { status: reply }; };
+  const { app, push, asha, bina, identityStore, wait } = await setup(t, { push: (db, now) => createPush(db, { fetch: fakeFetch, now }) });
+  // Bina's phone: its own keys, as a browser would make them.
+  const phone = createECDH('prime256v1'); phone.generateKeys();
+  const auth = randomBytes(16);
+  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/bina-1', keys: { p256dh: phone.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+  const read = (body) => {
+    const salt = body.subarray(0, 16); const idlen = body[20]; const serverKey = body.subarray(21, 21 + idlen); const sealed = body.subarray(21 + idlen);
+    const info = Buffer.concat([Buffer.from('WebPush: info\0'), phone.getPublicKey(), serverKey]);
+    const ikm = Buffer.from(hkdfSync('sha256', phone.computeSecret(serverKey), auth, info, 32));
+    const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+    const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+    const d = createDecipheriv('aes-128-gcm', cek, nonce); d.setAuthTag(sealed.subarray(-16));
+    const plain = Buffer.concat([d.update(sealed.subarray(0, -16)), d.final()]);
+    assert.equal(plain.at(-1), 2);
+    return JSON.parse(plain.subarray(0, -1).toString());
+  };
+
+  // Turning alerts on offers notifications; a LAN address is never accepted as a phone.
+  await bina.say('paas mein doodh aaye to batana');
+  assert.equal((await bina.yes()).offerPush, true);
+  assert.equal((await bina.post('/push/subscribe', { subscription: { ...subscription, endpoint: 'https://192.168.1.5/x' } })).status, 400);
+  assert.equal((await bina.post('/push/subscribe', { subscription })).ok, true);
+  assert.equal((await bina.get('/push/key')).on, true);
+
+  const still = (a, b) => Boolean(identityStore.phoneOf(a, b));
+  const run = () => sweep({ push, nextAlert: app.locals.nextAlert, still, now: () => Date.parse('2026-12-14T04:30:00Z') });
+  assert.equal(await run(), 0); // nothing posted yet
+  await asha.say('20 litre doodh bechna hai kal subah 8 baje tak'); await asha.yes();
+  assert.equal(await run(), 1);
+  const [{ url, init }] = sent;
+  assert.equal(url, subscription.endpoint);
+  assert.match(init.headers.Authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
+  assert.equal(init.headers['Content-Encoding'], 'aes128gcm');
+  const message = read(init.body);
+  assert.match(message.body, /^Paas mein 20 litre doodh bik raha hai/);
+  assert.equal(message.silent, false);
+  assert.equal(await run(), 0); // told once
+  assert.equal((await bina.post('/alerts', {})).alert, null); // and the open app does not repeat it
+
+  // A phone the push service has forgotten is dropped.
+  reply = 410;
+  wait(HOUR);
+  await asha.fresh('10 litre doodh bechna hai kal subah 9 baje tak'); await asha.yes();
+  await run();
+  assert.equal(push.has(bina.member), false);
+});
+
+test('closed app: nobody signed up means nothing is used up, and signing out stops it', async (t) => {
+  const { createPush, sweep } = await import('../server/push.js');
+  const sent = [];
+  const { app, push, asha, bina, identityStore } = await setup(t, { push: (db, now) => createPush(db, { fetch: async (u) => { sent.push(u); return { status: 201 }; }, now }) });
+  await bina.say('paas mein doodh aaye to batana'); await bina.yes();
+  await asha.say('20 litre doodh bechna hai kal subah 8 baje tak'); await asha.yes();
+  const keys = { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') };
+  // Still in the business? Not any more: the push is not sent and the alert waits for the open app.
+  push.subscribe({ businessId: bina.member.businessId, accountId: 'someone-removed' }, { endpoint: 'https://push.example.com/a', keys });
+  const still = (a, b) => Boolean(identityStore.phoneOf(a, b));
+  assert.equal(await sweep({ push, nextAlert: app.locals.nextAlert, still }), 0);
+  assert.equal(sent.length, 0);
+  assert.match((await bina.post('/alerts', {})).alert.readback, /^Paas mein 20 litre/);
+  assert.equal((await bina.post('/push/unsubscribe', { endpoint: 'https://push.example.com/a' })).ok, false); // not this person's phone
+});
+
+test('compare prices by voice, cheapest first; a meeting place is said, shown and changed; the platform only connects', async (t) => {
+  const { asha, bina, owner } = await setup(t, { joined: false });
+  // First use: the consent says the Bazaar only connects vendors.
+  let card = await asha.say('20 litre doodh bechna hai kal subah 8 baje tak, 58 rupaye litre, Mandi chowk par milenge');
+  card = await asha.say('Clement Town');
+  assert.match(card.questions[0].question, /sirf vendors ko milwata hai.*hum na kharidte hain na bechte/);
+  card = await asha.say('haan');
+  assert.match(card.questions[0].question, /Sathi paas ke kharidaron se/);
+  card = await asha.say('nahi');
+  assert.match(card.readback, /58 litre, milna Mandi Chowk par\.$|₹58 litre, milna Mandi Chowk par\.$/);
+  await asha.yes();
+  const chetan = owner('chetan', 'Chetan', 'Chetan Dairy', { lat: 30.283, lng: 78 });
+  const dev = owner('dev', 'Dev', 'Dev Dairy', { lat: 30.29, lng: 78 });
+  for (const [who, said] of [[chetan, '15 litre doodh bechna hai kal subah 8 baje tak, 52 rupaye litre'], [dev, '10 litre doodh bechna hai kal subah 8 baje tak']]) {
+    // Each seller joins (place, consent) and posts.
+    await who.say(said); await who.say('Clement Town');
+    const asked = await who.say('haan');
+    if (asked.questions[0]?.field === 'agent') await who.say('nahi'); // a rate was said: Sathi offers to bargain
+    assert.equal((await who.yes()).message, 'Bazaar mein post lag gayi.');
+  }
+  await bina.say('Clement Town'); // a buyer's first Bazaar sentence asks for the place
+  card = await bina.fresh('sabse sasta doodh kaun de raha hai');
+  if (card.questions[0]?.field === 'place') card = await bina.say('Clement Town');
+  assert.match(card.readback, /^Sabse sasta: ₹52 litre, Chetan Dairy.*Doosra: ₹58 litre, Asha Dairy.*milna Mandi Chowk par.*Teesra: rate nahi bataya, Dev Dairy/);
+  // The seller moves the meeting place by voice.
+  card = await asha.fresh('milne ki jagah badlo, ab Ganesh mandir par milenge');
+  assert.match(card.readback, /milna Ganesh Mandir par\.$/);
+  assert.equal((await asha.yes()).message, 'Post badal di.');
+  card = await bina.fresh('sabse sasta doodh kaun de raha hai');
+  assert.match(card.readback, /milna Ganesh Mandir par/);
+});
+
+test('Sathi bargains between a seller and a buyer within their limits; both say haan, then the numbers are shared', async (t) => {
+  const { asha, bina, bazaar } = await setup(t);
+  // The seller allows bargaining down to ₹55; the buyer up to ₹58.
+  let card = await asha.say('10 litre doodh bechna hai kal subah 8 baje tak 60 rupaye litre');
+  assert.equal(card.questions[0].field, 'agent');
+  card = await asha.say('kam se kam 55');
+  assert.ok(card.details.some(([k, v]) => k === 'Sathi' && /₹55 litre/.test(v)));
+  assert.equal((await asha.yes()).message, 'Bazaar mein post lag gayi.'); // nobody to bargain with yet
+  card = await bina.say('12 litre doodh chahiye kal subah 8 baje tak 52 rupaye litre');
+  card = await bina.say('58 tak');
+  const posted = await bina.yes();
+  assert.match(posted.message, /Sathi ne paas ke 1 bechne walon se baat shuru ki/);
+  // A limit on the wrong side of one's own rate is asked again.
+  const odd = await asha.fresh('5 litre doodh bechna hai kal tak 60 rupaye');
+  assert.equal((await asha.say('70')).questions[0].field, 'agent');
+
+  // Each owner is told once, with how the bargaining went; the arithmetic is the rules'.
+  const forAsha = alertFor(asha);
+  const toAsha = await forAsha;
+  assert.equal(toAsha.command.intent, 'bazaar_deal');
+  assert.equal(toAsha.ready, true);
+  assert.match(toAsha.readback, /Bina Chai ke saath 10 litre bechne ki baat bani: ₹56\.50 litre, kul ₹565/);
+  assert.match(toAsha.readback, /aap: ₹60, Bina Chai: ₹52/);
+  assert.doesNotMatch(JSON.stringify(toAsha), /9876543211/, 'no number before both say haan');
+  asha.card = toAsha;
+  assert.match((await asha.yes()).message, /Aapki haan likh li\. Bina Chai ki haan/);
+  assert.equal(bazaar.ownPosts(asha.member)[0].leftMl, 10_000, 'nothing counted off before both say haan');
+
+  const toBina = await alertFor(bina);
+  assert.match(toBina.readback, /Asha Dairy ke saath 10 litre kharidne ki baat bani: ₹56\.50 litre/);
+  bina.card = toBina;
+  const agreed = await bina.yes();
+  assert.equal(agreed.message, 'Deal pakki.');
+  assert.match(agreed.next.readback, /Deal pakki: Asha Dairy, 10 litre, ₹56\.50 litre, kul ₹565\. Unka number 9 8 7 6 5 4 3 2 1 0/);
+  assert.equal(agreed.next.call.phone, phones.asha);
+  // The milk is counted off both posts; the seller hears the deal is done, with the buyer's number.
+  assert.equal(bazaar.ownPosts(bina.member)[0].leftMl, 2_000);
+  const done = await alertFor(asha);
+  assert.match(done.readback, /Deal pakki: Bina Chai.*Unka number 9 8 7 6 5 4 3 2 1 1/);
+  assert.equal(await alertFor(asha), null, 'told once');
+  void odd;
 });

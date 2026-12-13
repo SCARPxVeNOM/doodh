@@ -183,6 +183,33 @@ function rateIn(sk, taken) {
   return findAmount(sk, { exclude: taken })?.amount ?? null;
 }
 
+// Where the two vendors will meet: "Mandi chowk par milenge", "milne ki jagah bus stand", "Bazaar mein milna".
+// Returns the place as it was said, or null. ("Mil gaya" and "mila" are a pickup, never a meeting.)
+const MEET_VERB = /^(?:milenge|milege|milna|milo|milunga|milungi|milte|milenga)$/;
+const MEET_STOP = /^(?:badlo|badal|badlna|cange|ab|nayi|naya|ko|ka|ki|ke|se|hum|ham|vahan|vaha|yahan|aap|tum|par|pe|mein|me|hai|hain|tak|baje|aur|doodh|dud|litre|liter|kal|aj|subah|sam|rat|post|bechna|kharidna|cahie)$/;
+export function meetIn(text) {
+  const { sk, raw } = normalise(text);
+  // Said in Hindi script, the place comes back with its long vowels doubled ("Mandee"): written as people write it.
+  const hindi = /[\u0900-\u097F]/.test(text);
+  const cap = (w) => w.map((x) => (hindi ? x.replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/aa/g, 'a') : x)).join(' ').replace(/(^|\s)(\p{L})/gu, (_m, a, b) => a + b.toUpperCase()) || null;
+  const words = (from, step) => {
+    const out = [];
+    for (let i = from; i >= 0 && i < sk.length && out.length < 4; i += step) {
+      if (MEET_STOP.test(sk[i]) || numberAt(sk, i) || /\d/.test(sk[i])) break;
+      if (step < 0) out.unshift(raw[i]); else out.push(raw[i]);
+    }
+    return out;
+  };
+  const jagah = sk.findIndex((w, i) => /^(?:jagah|jaga|location)$/.test(w) && /^(?:milne|milan|pickup)$/.test(sk[i - 2] || sk[i - 1] || ''));
+  const verb = sk.findIndex((w) => MEET_VERB.test(w));
+  if (jagah >= 0 && (verb < 0 || verb < jagah)) return cap(words(jagah + 1, 1));
+  if (verb < 0) return null;
+  // "<place> par milenge": the words before "par"; "milna <place> par": the words after the verb.
+  if (/^(?:par|pe|mein|me)$/.test(sk[verb - 1] || '')) return cap(words(verb - 2, -1));
+  const after = words(verb + 1, 1);
+  return after.length && /^(?:par|pe|mein|me)$/.test(sk[verb + 1 + after.length] || '') ? cap(after) : null;
+}
+
 // Everything a Bazaar sentence can say about milk, in one place: also used for spoken answers and edits.
 export function milkDetails(text, now) {
   const { sk } = normalise(text);
@@ -196,6 +223,7 @@ export function milkDetails(text, now) {
   return {
     ml: amount?.ml ?? null, expiresAt: time.at, slot: time.slot, fat, pricePaise: money ? Math.round(money * 100) : null,
     milk: sk.some((w) => COW.test(w)) ? 'cow' : sk.some((w) => BUFFALO.test(w)) ? 'buffalo' : null,
+    meet: meetIn(text),
   };
 }
 
@@ -242,6 +270,17 @@ export function parseBazaar(text, { customers = [], openPosts = [], now }) {
   const alert = alertIn(text, { sk, any, says }, what, bazaar || post);
   if (alert) return alert;
 
+  // Comparing prices: "sabse sasta doodh kaun de raha hai", "rate compare karo", "sabse zyada rate kaun dega".
+  const cheap = says(/\b(?:sast\w*|sabse kam (?:rate|ret|dam|bav|kimat)|kam (?:rate|ret|dam|bav) (?:vala|vale|par)|compare|kampair|tulna|rate (?:mila|dika|bata|tulna))/);
+  const dear = says(/\bsabse (?:jyada|jada|adik|aca|uca|unca|mahanga) (?:rate|ret|dam|bav|kimat|paise)/);
+  if ((cheap || dear) && (any(MILK) || bazaar || post || any(SELL) || any(BUY)) && !any(KHATA)) {
+    return command(text, 'bazaar_find', { direction: dear ? 'buy' : 'sell', milk: what.milk, ml: what.ml, km: 5, sort: dear ? 'price_high' : 'price', seen: [], matches: [], focus: null });
+  }
+  // "Milne ki jagah badlo, ab bus stand": where to meet, on one's own post.
+  if (what.meet && says(/\b(?:badal|badl|cange|nayi|naya|ab)\b/) && !any(WANT) && !says(/\bbec(?:na|ne|ni)\b/)) {
+    return command(text, 'bazaar_edit', { postId: null, by: 0, milk: what.milk, ml: null, pricePaise: null, expiresAt: null, meet: what.meet });
+  }
+
   // Sentences about the Bazaar itself.
   if (bazaar && says(/\b(?:bajar|mandi|market) (?:ko |se |mein |me )*(?:ch?o[dr]|leave|band kar|nikal|hat|bahar)/)) return command(text, 'bazaar_leave');
   if (says(/(?:^|\b(?:mer[ai]|apn[ai]|hamar[ai]|dukan k[ai]) )(?:jagah|location|lokeshan|loketion|adres) (?:bad[ae]?l|cange)/)) return command(text, 'bazaar_place');
@@ -255,7 +294,7 @@ export function parseBazaar(text, { customers = [], openPosts = [], now }) {
     const change = (what.ml && !oneOf) || any(RATE);
     if (says(/\b(?:band kar|hata|delete|dilit|katam|nikal)/) && post && !change) return command(text, 'bazaar_hold', { kind: 'close', milk: what.milk, postId: null });
     if (post && says(/\b(?:kar|bad[ae]?l|bada|bara\b|barao\b|gata|hata|jod|cange)/) && (oneOf || (!any(SELL) && !any(BUY))) && !says(/\bpost karo?\b|post kar do\b/)) {
-      return command(text, 'bazaar_edit', { postId: null, by: changeBy(text), milk: what.milk, ml: what.ml, pricePaise: what.pricePaise, expiresAt: what.expiresAt });
+      return command(text, 'bazaar_edit', { postId: null, by: changeBy(text), milk: what.milk, ml: what.ml, pricePaise: what.pricePaise, expiresAt: what.expiresAt, meet: what.meet });
     }
     if (says(/\b(?:kita?n[aie]|kya|bac[aie]|status|batao|dikao)\b/) && !any(WANT) && (post || says(/\bkita?n[aie]\b.*\b(?:bac[aie]|bik)/))) return command(text, 'bazaar_balance');
   }

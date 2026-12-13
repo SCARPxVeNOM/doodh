@@ -32,8 +32,9 @@ export function createSessionRouter({identityStore, phoneVerifier, secureCookies
     if (!identityStore.reserveCode(phone)) return res.status(429).json({error:'Is number ke aaj ke SMS code poore ho gaye. Kal phir koshish kariye.'});
     issued.set(phone, requestedAt);
     try {
-      await phoneVerifier.start(phone);
-      res.json({ok:true});
+      const sent = await phoneVerifier.start(phone);
+      // Mock SMS (this computer only): the app shows the code as if it had arrived.
+      res.json({ok:true, ...(phoneVerifier.mock && sent?.mockCode && {mockCode: sent.mockCode})});
     } catch (error) {
       if (error.status) identityStore.releaseCode(phone); // a timeout has no status: that SMS may still arrive
       res.status(error.status === 429 ? 429 : 503).json({error:'Could not send the verification code. Try again later.'});

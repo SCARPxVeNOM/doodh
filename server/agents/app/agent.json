@@ -1,0 +1,16 @@
+{
+  "title": "App specialist",
+  "role": "Rewrites a request about the app itself into one the app reads: open a page, dark mode, print, logout, today's summary, help, close the month.",
+  "when": "Sathi says the request is for the app and the rules cannot read Sathi's line.",
+  "model": "sarvam-105b-conversations",
+  "temperature": 0,
+  "maxTokens": 80,
+  "output": "line",
+  "checks": [
+    "roman-only",
+    "numbers-said",
+    "names-said"
+  ],
+  "memory": [],
+  "handsTo": []
+}

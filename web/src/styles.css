@@ -218,6 +218,8 @@ label.stack { display: grid; gap: 6px; font-size: 0.9rem; color: var(--ink-2); f
   transition: transform 0.15s, background 0.2s;
 }
 .mic:hover { transform: scale(1.03); }
+/* Held down to talk: no text selection, no long-press menu, no scrolling away from the button. */
+.mic { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
 .mic svg { width: 40px; height: 40px; }
 .mic[data-state='listening'] { background: var(--khata); }
 .mic[data-state='thinking'] { background: var(--ink-3); }
@@ -584,6 +586,13 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .lang-pick select option { color: var(--ink); background: var(--paper); }
 .lang-pick select:focus-visible { outline: none; }
 .lang-pick:focus-within { outline: 3px solid var(--hero-ink); outline-offset: 2px; }
+/* The app-wide language switch: in the sidebar, the phone header and the sign-in card. */
+.app-lang { margin-top: 0; border-color: var(--line, var(--border)); background: var(--card, transparent); color: var(--ink, var(--foreground)); }
+.app-lang select { field-sizing: content; max-width: 9em; }
+.head-lang { height: 32px; padding: 0 6px 0 9px; }
+.head-lang select { font-size: 0.85rem; max-width: 6.5em; }
+.login-head { display: flex; align-items: center; gap: 10px; }
+.login-head .login-lang { margin: 0 0 0 auto; }
 
 
 /* ---------- Bolo: one mic, nothing else ----------
@@ -666,6 +675,8 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .mic-wrap[data-state='listening'] .wave i:nth-child(even) { animation-duration: 0.96s; }
 .mic-wrap[data-state='thinking'] .wave i { animation-duration: 1.2s; }
 .mic-wrap[data-state='problem'] .wave i { opacity: 0.2; animation: none; }
+/* Recording on the phone: the bars follow the voice itself, so the speaker can see they are heard. */
+.mic-wrap[data-state='listening'][data-metered] .wave i { animation: none; transform: scaleY(calc(0.25 + var(--level, 0) * 1.35)); transition: transform 70ms linear; }
 
 .hero.stage .mic {
   width: 172px; height: 172px; color: #fff;
@@ -903,3 +914,42 @@ dialog::backdrop { background: rgb(15 19 48 / 50%); backdrop-filter: blur(2px); 
 .matches li { grid-template-columns: 1fr auto; }
 .matches .num { color: var(--ink); font-size: 1.05rem; text-align: right; }
 .call-btn { width: 100%; min-height: 56px; margin: 14px 0; white-space: normal; height: auto; }
+
+/* Sign-up by voice: a mic at the end of each field. */
+.fill-row { display: flex; gap: 8px; align-items: center; }
+.fill-row > input { flex: 1; min-width: 0; }
+.mic-fill { flex: none; width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; color: #fff; background: var(--khata, #3b4ba8); }
+.mic-fill svg { width: 20px; height: 20px; }
+.mic-fill[data-on] { box-shadow: 0 0 0 6px color-mix(in srgb, var(--khata, #3b4ba8) 30%, transparent); }
+
+/* The mic on every page other than Bolo: a bar at the bottom, the card in a sheet above it. */
+.voice-dock { position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: min(560px, calc(100vw - 32px)); }
+@media (min-width: 960px) { .voice-dock { bottom: 24px; right: 24px; } }
+.dock-bar { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 8px 8px 16px; border-radius: 999px; background: color-mix(in srgb, var(--card, #fff) 88%, transparent); backdrop-filter: blur(14px); box-shadow: 0 10px 30px -12px rgb(0 0 0 / 35%); border: 1px solid color-mix(in srgb, var(--border, #ddd) 80%, transparent); }
+.dock-bar .wave { height: 32px; gap: 3px; }
+.dock-bar .wave i { width: 3px; height: calc(var(--h) * 0.55); }
+.dock-bar .wave i:nth-child(-n+5) { display: none; }
+.dock-live { margin: 0; font-size: 14px; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground, #555); }
+.hero.stage .mic.dock-mic, .mic.dock-mic { width: 56px; height: 56px; flex: none; box-shadow: 0 0 0 5px var(--ring-1, rgb(0 0 0 / 6%)); }
+.mic.dock-mic svg { width: 24px; height: 24px; }
+.dock-sheet { position: relative; width: min(560px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; border-radius: 20px; background: var(--card, #fff); box-shadow: 0 20px 50px -20px rgb(0 0 0 / 45%); }
+.dock-close { position: absolute; top: 8px; right: 12px; z-index: 1; font-size: 22px; line-height: 1; color: var(--muted-foreground, #666); background: none; border: 0; }
+.dock-type { width: min(420px, calc(100vw - 32px)); }
+@media print { .voice-dock { display: none; } }
+
+/* Mock SMS on this computer: looks like the SMS that would arrive. */
+.mock-sms { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--khata, #3b4ba8) 10%, var(--card, #fff)); border: 1px dashed color-mix(in srgb, var(--khata, #3b4ba8) 45%, transparent); }
+.mock-sms span { font-size: 12px; color: var(--muted-foreground, #666); }
+.mock-sms strong { font-size: 18px; letter-spacing: 0.04em; }
+.mock-sms button { justify-self: start; }
+
+/* Voice-first buttons on a page head, and the tip about mic distance. */
+.head-actions { display: flex; align-items: center; gap: 6px; }
+.search { position: relative; }
+.search .mic-fill { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; }
+.mic-hint { margin: 0; font-size: 14px; color: var(--muted-foreground, #555); text-align: center; }
+
+/* Sathi's team on the Family log: one line per agent. */
+.agents-list { list-style: none; margin: 10px 0 16px; padding: 0; display: grid; gap: 8px; }
+.agents-list li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line, var(--border)); }
+.agents-panel .h3 { font-size: 1rem; font-weight: 700; margin: 6px 0 8px; }

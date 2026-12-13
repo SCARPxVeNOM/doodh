@@ -4,6 +4,7 @@ import { Check, CircleSlash, FileText, PhoneOff, Send, Share2, SkipForward } fro
 import { api, privateBusinessActive } from '../lib/api';
 import { fmtMonth, rs } from '../lib/format';
 import type { MonthBillRow, MonthBills } from '../lib/types';
+import { t } from '../lib/i18n';
 
 // Note in the family log that a receipt went out, so the other phone sees it too.
 export const markSent = (customerId: number, month: string) =>
@@ -17,7 +18,7 @@ const canShareFiles = () => {
 
 async function sharePdf(url: string, file: string, title: string) {
   const response = await fetch(new URL(url, location.href).pathname, { cache: 'no-store' });
-  if (!response.ok) throw new Error('Receipt nahi mil paayi.');
+  if (!response.ok) throw new Error(t('Could not get the receipt.'));
   const blob = await response.blob();
   await navigator.share({ files: [new File([blob], file, { type: 'application/pdf' })], title });
 }
@@ -40,7 +41,7 @@ export function ReceiptButtons(props: ButtonsProps) {
 function PrivateReceipt(props: ButtonsProps & { versions: { version: number }[] }) {
   const [version, setVersion] = useState(props.versions[0].version);
   return <>
-    <label>Final bill <select value={version} onChange={event => setVersion(Number(event.target.value))}>
+    <label>{t('Final bill')} <select value={version} onChange={event => setVersion(Number(event.target.value))}>
       {props.versions.map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}
     </select></label>
     <ShareVersion key={version} {...props} version={version} />
@@ -59,14 +60,14 @@ function ShareVersion(props: ButtonsProps & { version: number }) {
         method, body: { month: props.month, version: props.version },
       });
       setLink(method === 'POST' ? result : null);
-      if (method === 'DELETE') setMessage('Is version ke share kiye hue link band hain.');
-    } catch (e) { setMessage(e instanceof Error ? e.message : 'Phir koshish karein.'); }
+      if (method === 'DELETE') setMessage(t('Shared links for this version are turned off.'));
+    } catch (e) { setMessage(e instanceof Error ? e.message : t('Please try again.')); }
     finally { setBusy(false); }
   }
   return <>
     {link ? <ReceiptLinks {...props} {...link} /> :
-      <Button variant="outline" disabled={busy} onClick={() => update('POST')}><Share2 />Receipt link banaiye</Button>}
-    <Button variant="ghost" disabled={busy} onClick={() => update('DELETE')}>Is version ke link band karein</Button>
+      <Button variant="outline" disabled={busy} onClick={() => update('POST')}><Share2 />{t('Make a receipt link')}</Button>}
+    <Button variant="ghost" disabled={busy} onClick={() => update('DELETE')}>{t('Turn off links for this version')}</Button>
     {message && <span role="status">{message}</span>}
   </>;
 }
@@ -78,12 +79,12 @@ function ReceiptLinks({ customerId, month, name, waLink, receiptUrl, receiptFile
     <>
       {waLink && (
         <Button asChild variant="whatsapp" size={size}>
-          <a href={waLink} target="_blank" rel="noopener" onClick={sent}><Send />WhatsApp par bhejiye</a>
+          <a href={waLink} target="_blank" rel="noopener" onClick={sent}><Send />{t('Send on WhatsApp')}</a>
         </Button>
       )}
       {receiptUrl && (
         <Button asChild variant="outline" size={size}>
-          <a href={receiptUrl} target="_blank" rel="noopener"><FileText />Receipt PDF</a>
+          <a href={receiptUrl} target="_blank" rel="noopener"><FileText />{t('Receipt PDF')}</a>
         </Button>
       )}
       {receiptUrl && shareable && (
@@ -118,8 +119,8 @@ export function SendAll({ bills, onClose }: { bills: MonthBills; onClose?: () =>
   return (
     <div className="send-all">
       <div className="send-head">
-        <strong>{current ? `Receipt bhejna: ${queue.indexOf(current) + 1} / ${queue.length}` : `${sentCount} receipt bhej di`}</strong>
-        <span className="muted small">{fmtMonth(bills.month)}{bills.partial ? ' (ab tak)' : ''}</span>
+        <strong>{current ? t('Sending receipts: {at} / {of}', { at: queue.indexOf(current) + 1, of: queue.length }) : t('{n} receipts sent', { n: sentCount })}</strong>
+        <span className="muted small">{fmtMonth(bills.month)}{bills.partial ? ` (${t('so far')})` : ''}</span>
       </div>
       <div className="send-bar" aria-hidden="true"><i style={{ width: `${queue.length ? (Object.keys(done).length / queue.length) * 100 : 100}%` }} /></div>
 
@@ -127,18 +128,18 @@ export function SendAll({ bills, onClose }: { bills: MonthBills; onClose?: () =>
         <div className="send-now" id="send-current">
           <div>
             <div className="send-name">{current.name}</div>
-            <div className="muted small">{current.closing > 0.5 ? `${rs(current.closing)} baaki` : 'Koi baaki nahi'}, {current.phone}</div>
+            <div className="muted small">{current.closing > 0.5 ? t('{amount} due', { amount: rs(current.closing) }) : t('Nothing due')}, {current.phone}</div>
           </div>
           <div className="send-buttons">
             <Button asChild variant="whatsapp" size="lg">
-              <a href={current.waLink!} target="_blank" rel="noopener" onClick={() => step(current, 'sent')}><Send />{current.name.split(' ')[0]} ko bhejiye</a>
+              <a href={current.waLink!} target="_blank" rel="noopener" onClick={() => step(current, 'sent')}><Send />{t('Send to {name}', { name: current.name.split(' ')[0] })}</a>
             </Button>
-            <Button variant="ghost" onClick={() => step(current, 'skipped')}><SkipForward />Chhod dijiye</Button>
+            <Button variant="ghost" onClick={() => step(current, 'skipped')}><SkipForward />{t('Skip')}</Button>
           </div>
-          <p className="muted small send-why">WhatsApp khulega, bill aur PDF ka link likha hoga. Wahan Send dabaiye, phir yahan wapas aaiye.</p>
+          <p className="muted small send-why">{t('WhatsApp opens with the bill and the PDF link written in. Tap Send there, then come back here.')}</p>
         </div>
       ) : (
-        <div className="note ok"><Check />Sab ho gaya. {sentCount} grahakon ko receipt bheji{Object.values(done).some((x) => x === 'skipped') ? `, ${Object.values(done).filter((x) => x === 'skipped').length} chhodi` : ''}.</div>
+        <div className="note ok"><Check />{t('All done. Receipts sent to {n} customers', { n: sentCount })}{Object.values(done).some((x) => x === 'skipped') ? `, ${t('{n} skipped', { n: Object.values(done).filter((x) => x === 'skipped').length })}` : ''}.</div>
       )}
 
       <ul className="send-list">
@@ -150,10 +151,10 @@ export function SendAll({ bills, onClose }: { bills: MonthBills; onClose?: () =>
           </li>
         ))}
         {noPhone.map((r) => (
-          <li key={r.id} data-state="nophone"><PhoneOff /><span>{r.name}</span><span className="small">phone nahi hai</span></li>
+          <li key={r.id} data-state="nophone"><PhoneOff /><span>{r.name}</span><span className="small">{t('no phone')}</span></li>
         ))}
       </ul>
-      {onClose && !current && <Button variant="outline" onClick={onClose}>Band kariye</Button>}
+      {onClose && !current && <Button variant="outline" onClick={onClose}>{t('Close')}</Button>}
     </div>
   );
 }
@@ -166,10 +167,10 @@ export function MonthBillsList({ bills, onOpen }: { bills: MonthBills; onOpen?: 
         <li key={r.id}>
           <button type="button" className="mb-who" onClick={() => onOpen?.(r.id)} disabled={!onOpen}>
             <strong>{r.name}</strong>
-            <span className="faint small">{rs(r.charges)} ka doodh{r.paid ? `, ${rs(r.paid)} aaye` : ''}{r.sentAt ? ', receipt bheji' : ''}</span>
+            <span className="faint small">{t('{amount} of milk', { amount: rs(r.charges) })}{r.paid ? `, ${t('{amount} received', { amount: rs(r.paid) })}` : ''}{r.sentAt ? `, ${t('receipt sent')}` : ''}</span>
           </button>
           <span className={`num${r.closing > 0.5 ? ' due' : ''}`}>{rs(r.closing)}</span>
-          {r.sentAt ? <span className="sent-mark" title="Receipt bheji"><Check /></span> : <span />}
+          {r.sentAt ? <span className="sent-mark" title={t('Receipt sent')}><Check /></span> : <span />}
         </li>
       ))}
     </ul>

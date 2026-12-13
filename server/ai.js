@@ -15,6 +15,7 @@
 import { SarvamAIClient } from 'sarvamai';
 import { createGemini } from './gemini.js';
 import { spokenNumbers } from './parser.js';
+import { loadAgent } from './agents/loader.js';
 
 // Letters from Indian scripts (Devanagari to Malayalam, U+0900–U+0D7F) in a reply mean it is not Roman Hinglish.
 const NOT_ROMAN = /[\u0900-\u0D7F]/;
@@ -80,69 +81,11 @@ export const BAZAAR_FORMS = [
 ];
 
 const listed = (forms) => forms.map(([label, , ex]) => `- ${`${label}:`.padEnd(27)}${ex.map((e) => `"${e}"`).join(' | ')}`).join('\n');
-const PATTERNS = `Rewrite into ONE of these forms (Roman Hinglish). <Naam> is the customer's name.
-${listed(FORMS)}
-Forms for this shop trading milk with OTHER SHOPS. Never use one when a customer's name was said:
-${listed(BAZAAR_FORMS)}`;
-
-const RULES = `You turn what a dairy family member said into one short instruction for their milk-delivery app.
-They may speak any Indian language (Hindi, English, Marathi, Gujarati, Punjabi, Bengali, Odia, Tamil, Telugu, Kannada, Malayalam...) in any script. Always answer in Roman Hinglish (English letters only), never in the script they used.
-${PATTERNS}
-
-Rules:
-- Copy every number exactly as it was said: keep digits as digits and Hindi/English number words (aadha, dedh, do, teen, paanch sau, hazaar) as words. A number word in another language becomes digits. Never add, change, double or calculate a number.
-- Keep time words, written in Hindi: aaj, kal, parso, somvar, "agle 3 din", "13 tareekh", "1 December se", "agle mahine se" (day after tomorrow in any language is "parso").
-- "hafta / hafte bhar" (a week) stays in words, never 7. "agle mahine se" stays as it is, never a date.
-- If something (name, date, time, amount) was not said, leave it out. The app will ask. Take only the wording from the examples, never their dates, times or numbers.
-- What one customer owes or has run up, in any words, is "<Naam> ka bill dikhao".
-- "chhod do / chhodna / roko / band / cancel / mat bhejna / zarurat nahi" about milk for some days means STOP milk, never "skip hata do".
-- A customer who no longer wants milk at all (moved away, stopped for good, "ab nahi lenge") is "<Naam> ne doodh lena band kar diya". One who was removed and wants milk again is "<Naam> ko wapas jodo".
-- Taking back or deleting an entry already made (galti, galat, hata do, mita do, cancel) uses the Cancel forms, with the amount or date they said; their own last entry is "abhi wala wapas lo".
-- A wrong amount or cash/UPI on a payment already made is "Correct a payment".
-- A customer who paid everything they owed (clear, settle, poora/saara baaki, chukta) is "Paid everything due", with no amount.
-- How many customers, who takes milk morning or evening, whose milk is stopped: "Customer list". Morning is subah; evening or night is shaam.
-- Someone new who wants milk (naye aaye hain, naya ghar, doodh shuru karna hai) is a New customer, even when the name is not in the known list.
-- Use the customer's name as said, without ji, bhaiya, didi, aunty, sahab; if it clearly means one of the known customers, use that name.
-- Only the first instruction if there are several.
-- Milk this shop has left over, must get rid of, or is short of, with no customer named, is for the Bazaar forms.
-- A condition (agar, jab tak), a maybe (shayad), a choice between two things, every other day, or "everyone except" fits none of the forms: reply exactly: UNKNOWN
-- Never pick a customer for "usko", "unko" or "woh": leave the name out.
-- Some other question about this dairy's own customers, milk or money that none of the forms fits (oldest customer, who has the highest rate, who paid by UPI...): reply exactly: QUESTION
-- If it is not about milk delivery, customers, payments, bills or fixing an entry, or you are unsure, reply exactly: UNKNOWN
-Reply with the single rewritten line only: one of the example sentences with the name, date and amount filled in, never a form's label. No quotes, no explanation.`;
-
-const EXAMPLES = [
-  ['Ramesh ji ke ghar kal koi nahi hoga', 'Ramesh ko kal doodh mat dena'],
-  ['Sharma ji ne GPay kar diya aath sau', 'Sharma ne aath sau UPI kiye'],
-  ['Pooja didi ka kitna bana hai abhi tak', 'Pooja ka bill dikhao'],
-  ['Amit ke 700 galti se chadh gaye, wo hata do', 'Amit ka 700 wala payment cancel karo'],
-  ['Verma ji ka mobile badal gaya, naya 9812345678 hai', 'Verma ka phone number 9812345678 hai'],
-  ['Gupta ji shahar chhod ke chale gaye, ab doodh nahi lenge', 'Gupta ne doodh lena band kar diya'],
-  ['Jo maine abhi bola wo galat tha, mita do', 'abhi wala wapas lo'],
-  ['Sharma ji naye aaye hain, roz aadha litre shaam ko chahiye, 58 wala', 'Grahak add karo naam Sharma, aadha litre shaam, 58 rupaye litre'],
-  ['சுரேஷ் கணக்கு எவ்வளவு ஆச்சு?', 'Suresh ka bill dikhao'],
-  ['సురేష్ కి రేపు పాలు వద్దు', 'Suresh ko kal doodh mat dena'],
-  ['ਅਮਿਤ ਨੇ 300 ਨਹੀਂ, 400 ਦਿੱਤੇ ਸੀ', 'Amit ka 300 wala payment 400 tha'],
-  ['সুরেশ সব টাকা মিটিয়ে দিয়েছে', 'Suresh ka poora hisaab clear ho gaya'],
-  ['ਕੁੱਲ ਕਿੰਨੇ ਗਾਹਕ ਹਨ?', 'Kitne grahak hain?'],
-  ['कोणाकोणाचे दूध बंद आहे?', 'Kaun kaun band hai?'],
-  ['ಸಂಜೆ ಯಾರಿಗೆ ಹಾಲು ಹೋಗುತ್ತದೆ?', 'Shaam wale grahak kaun hain?'],
-  ['Sabse purana grahak kaun hai?', 'QUESTION'],
-  ['Kis kis ka rate 60 se zyada hai?', 'QUESTION'],
-  ['20 litre ka maal shaam tak nikalna hai', '20 litre doodh bechna hai shaam tak'],
-  ['Halwai ka order aaya hai, 30 litre doodh kam pad raha hai', '30 litre doodh kharidna hai'],
-  ['Ramesh ko tabhi dena agar woh phone kare', 'UNKNOWN'],
-  ['Suresh ji ko kal se double doodh chahiye', 'UNKNOWN'],
-  ['आज मौसम अच्छा है', 'UNKNOWN'],
-  ['রমেশকে কাল দুধ দিও না', 'Ramesh ko kal doodh mat dena'],
-];
-
-const ANSWER_RULES = `You answer a question from a family that runs a home milk-delivery business, using ONLY the facts below (their own records).
-Reply in Roman Hinglish (English letters only), in one or two short sentences, the way they talk. Name the customers you mean.
-- Write every number exactly as it appears in the facts, in digits. Never add up, subtract, average or estimate. If the answer needs a figure that is not in the facts, give the names or the figures that are there instead.
-- Use only what the facts say. If they do not answer the question, reply exactly: UNKNOWN
-- Answer only what was asked, in as few words as it needs. Do not explain why, do not compare, do not add other figures.
-- Do not offer to change anything.`;
+// The prompts live with the agents: agents/khata (rewrite a sentence into one of the forms above) and
+// agents/records (answer a question from the records). Each folder has agent.json, system.md, user.md
+// and examples.json.
+const khataAgent = () => loadAgent('khata');
+const recordsAgent = () => loadAgent('records');
 
 // Numbers written in digits: "₹1,540", "6.75 litre", "12 Nov".
 const digits = (s) => [...String(s).replace(/(\d),(?=\d)/g, '$1').matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
@@ -155,6 +98,7 @@ export function createRephraser({
   timeoutInSeconds = 6,
   model = PROVIDERS[provider].model,
   client,
+  label, // the name shown for the agents' own providers (Hermes, Sarvam AI) when client is theirs
 } = {}) {
   if (!apiKey && !client) return null;
   const { name, connect } = PROVIDERS[provider];
@@ -173,16 +117,17 @@ export function createRephraser({
     if (used >= dailyLimit) return { status: 'unavailable', reason: 'daily limit' };
     used++;
 
+    const agent = khataAgent();
     const messages = [
-      { role: 'system', content: `${RULES}\n\nKnown customers: ${customers.map((c) => c.name).join(', ') || 'none yet'}.` },
-      ...EXAMPLES.flatMap(([q, a]) => [{ role: 'user', content: q }, { role: 'assistant', content: a }]),
-      { role: 'user', content: text },
+      { role: 'system', content: agent.system({ khata_forms: listed(FORMS), bazaar_forms: listed(BAZAAR_FORMS), customers: customers.map((c) => c.name).join(', ') || 'none yet' }) },
+      ...agent.examples.flatMap(({ said, line }) => [{ role: 'user', content: agent.user({ said }) }, { role: 'assistant', content: line }]),
+      { role: 'user', content: agent.user({ said: text }) },
     ];
     const ask = async () => {
       const res = await ai.chat.completions({
         model,
         temperature: 0, // the same sentence gets the same restatement
-        max_tokens: 80,
+        max_tokens: agent.maxTokens,
         messages,
       }, { timeoutInSeconds, maxRetries: 0 });
       usage.calls++;
@@ -196,7 +141,7 @@ export function createRephraser({
       // Answered in the person's own script (Gujarati, Telugu...): the rules cannot read that. Ask once more.
       if (NOT_ROMAN.test(line) && used < dailyLimit) {
         used++;
-        messages.push({ role: 'assistant', content: line }, { role: 'user', content: 'Same line in Roman Hinglish, English letters only, using one of the forms.' });
+        messages.push({ role: 'assistant', content: line }, { role: 'user', content: agent.retry });
         line = await ask();
       }
     } catch (e) {
@@ -234,8 +179,8 @@ export function createRephraser({
         temperature: 0,
         max_tokens: 160,
         messages: [
-          { role: 'system', content: `${ANSWER_RULES}\n\nFacts:\n${facts}` },
-          { role: 'user', content: text },
+          { role: 'system', content: recordsAgent().system({ facts }) },
+          { role: 'user', content: recordsAgent().user({ question: text }) },
         ],
       }, { timeoutInSeconds, maxRetries: 0 });
       usage.calls++;
@@ -258,7 +203,7 @@ export function createRephraser({
     return out;
   };
 
-  rephrase.provider = name;
+  rephrase.provider = label || name;
   rephrase.model = model;
   rephrase.usage = usage;
   rephrase.today = () => ({ used, dailyLimit });
