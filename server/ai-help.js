@@ -25,7 +25,7 @@ export const mayAnswer = unclear;
 
 // The Indian scripts share one layout, so a name in Bengali or Telugu is compared letter by letter as Hindi.
 const SAME = { '\u0929': 'न', '\u0931': 'र', '\u0934': 'ल', '\u0946': 'े', '\u094A': 'ो', '\u090E': 'ए', '\u0912': 'ओ' }; // southern letters Hindi lacks
-const asHindi = (text) => text.replace(/[\u0980-\u0D7F]/g, (c) => { const h = String.fromCharCode(0x0900 + (c.charCodeAt(0) & 0x7F)); return SAME[h] || h; });
+export const asHindi = (text) => text.replace(/[\u0980-\u0D7F]/g, (c) => { const h = String.fromCharCode(0x0900 + (c.charCodeAt(0) & 0x7F)); return SAME[h] || h; });
 // Some languages join the ending to the name: "रमेशला" and "রমেশকে" are Ramesh ko. "Rameshwar" is someone else.
 const ENDING = /^[ae]?(?:la|ne|na|ni|no|nu|n|ke|ki|ka|ko|ku|k|er|r|c[aei]|cya|bai|ben|vin|in|ai|uku|ku?ku|inu)$/;
 const near = (w, part) => w === part || (part.length >= 4 && w.length >= 3 && lev(w, part) <= 1);

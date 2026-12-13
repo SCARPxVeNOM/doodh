@@ -47,6 +47,8 @@ test('an agent line may use only names and numbers the family said', () => {
   assert.ok(!trustLine('Pooja ne 600 cash diye', 'Pooja ne 500 diye', { customers }), 'a number nobody said');
   assert.ok(!trustLine('Pooja ka bill dikhao', 'uska bill dikhao', { customers }), 'a grahak nobody named');
   assert.ok(trustLine('Ramesh ne 500 cash diye', 'Ramesh paid five hundred in cash', { customers }));
+  assert.ok(trustLine('Ramesh ko kal doodh mat dena', 'রমেশকে কাল দুধ দিও না', { customers }), 'a name said in Bengali');
+  assert.ok(!trustLine('Suresh ko kal doodh mat dena', 'রমেশকে কাল দুধ দিও না', { customers }));
 });
 
 /* ---- A stand-in Sarvam: replies keyed by the new words ---- */

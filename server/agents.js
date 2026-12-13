@@ -18,7 +18,7 @@
 // and "haan". Without SARVAM_API_KEY none of this runs.
 import { SarvamAIClient } from 'sarvamai';
 import { FORMS, BAZAAR_FORMS } from './ai.js';
-import { namedAt } from './ai-help.js';
+import { asHindi, namedAt } from './ai-help.js';
 import { normalise, parseCommand, spokenNumbers } from './parser.js';
 import { parseBazaar } from './voice-router.js';
 import { parseTrade } from './trade.js';
@@ -234,6 +234,6 @@ export function trustLine(line, heard, { customers = [], vendors = [] } = {}) {
   const said = numbersIn(heard);
   if ([...numbersIn(line)].some((n) => !said.has(n))) return false;
   const lineSk = normalise(line).sk;
-  const heardSk = normalise(heard).sk;
+  const heardSk = normalise(asHindi(heard)).sk; // Bengali, Tamil ... read letter by letter as Hindi
   return [...customers, ...vendors].every((p) => !namedAt(lineSk, p) || namedAt(heardSk, p));
 }
